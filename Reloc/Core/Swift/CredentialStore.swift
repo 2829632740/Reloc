@@ -1,5 +1,90 @@
 import Foundation
+import RelocDeviceBridge
+import Security
 import SwiftUI
+
+public enum InjectionTransportMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case auto
+    case loopbackAccessory
+    case developerSimulation
+    case virtualAccessory
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: return L10n.tr("transport.mode.auto.title")
+        case .loopbackAccessory: return L10n.tr("transport.mode.carkit.title")
+        case .developerSimulation: return L10n.tr("transport.mode.devsim.title")
+        case .virtualAccessory: return L10n.tr("transport.mode.virtual.title")
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .auto: return L10n.tr("transport.mode.auto.subtitle")
+        case .loopbackAccessory: return L10n.tr("transport.mode.carkit.subtitle")
+        case .developerSimulation: return L10n.tr("transport.mode.devsim.subtitle")
+        case .virtualAccessory: return L10n.tr("transport.mode.virtual.subtitle")
+        }
+    }
+
+    public var requiresLoopbackPairing: Bool {
+        switch self {
+        case .loopbackAccessory, .developerSimulation:
+            return true
+        case .auto, .virtualAccessory:
+            return false
+        }
+    }
+}
+
+public enum PairingKind: String, Equatable, Sendable {
+    case remotePairing = "Remote Pairing"
+    case lockdown = "Lockdown"
+}
+
+public struct SavedPairing: Equatable, Sendable {
+    public let data: Data
+    public let kind: PairingKind
+    public let identifier: String
+    public let udid: String?
+
+    public init(data: Data, kind: PairingKind, identifier: String, udid: String? = nil) {
+        self.data = data
+        self.kind = kind
+        self.identifier = identifier
+        self.udid = udid
+    }
+}
+
+public struct PairingStatus: Equatable, Sendable {
+    public var isLoaded: Bool
+    public var kind: PairingKind?
+    public var summaryID: String?
+    public var errorMessage: String?
+
+    public init(isLoaded: Bool = false, kind: PairingKind? = nil, summaryID: String? = nil, errorMessage: String? = nil) {
+        self.isLoaded = isLoaded
+        self.kind = kind
+        self.summaryID = summaryID
+        self.errorMessage = errorMessage
+    }
+}
+
+public enum PairingImportError: LocalizedError, Sendable {
+    case oversized
+    case invalidFormat(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .oversized:
+            return L10n.tr("pairing.import.error.oversized")
+        case .invalidFormat(let detail):
+            return detail
+        }
+    }
+}
 
 public enum AppAppearanceMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case system
@@ -313,6 +398,12 @@ public final class CredentialStore {
         static let routeBriefStops = "reloc.routeBriefStops"
         static let joystickSpeed = "reloc.joystickSpeed"
         static let refreshCountdownPreset = "reloc.refreshCountdownPreset"
+        static let injectionTransportMode = "reloc.injectionTransportMode"
+        static let loopbackHost = "reloc.host"
+        static let remotePort = "reloc.remotePort"
+        static let lockdownPort = "reloc.lockdownPort"
+        static let deviceUDID = "reloc.deviceUDID"
+        static let ddiMirrorBaseURL = "reloc.ddiMirrorBaseURL"
         static let interruptedSession = "reloc.interruptedSession"
         static let lastRealLocation = "reloc.lastRealLocation"
         static let lastLatitude = "reloc.lastLat"
@@ -465,6 +556,48 @@ public final class CredentialStore {
         set { defaults.set(newValue.rawValue, forKey: Keys.refreshCountdownPreset) }
     }
 
+    public var injectionTransportMode: InjectionTransportMode {
+        get { defaults.string(forKey: Keys.injectionTransportMode).flatMap(InjectionTransportMode.init) ?? .auto }
+        set { defaults.set(newValue.rawValue, forKey: Keys.injectionTransportMode) }
+    }
+
+    public var loopbackHost: String {
+        get {
+            let raw = defaults.string(forKey: Keys.loopbackHost)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return raw.isEmpty ? "10.7.0.1" : raw
+        }
+        set {
+            let clean = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            defaults.set(clean.isEmpty ? "10.7.0.1" : clean, forKey: Keys.loopbackHost)
+        }
+    }
+
+    public var remotePort: UInt16 {
+        get {
+            let saved = defaults.integer(forKey: Keys.remotePort)
+            return saved > 0 && saved <= 65535 ? UInt16(saved) : 49152
+        }
+        set { defaults.set(Int(newValue), forKey: Keys.remotePort) }
+    }
+
+    public var lockdownPort: UInt16 {
+        get {
+            let saved = defaults.integer(forKey: Keys.lockdownPort)
+            return saved > 0 && saved <= 65535 ? UInt16(saved) : 62078
+        }
+        set { defaults.set(Int(newValue), forKey: Keys.lockdownPort) }
+    }
+
+    public var deviceUDID: String {
+        get { defaults.string(forKey: Keys.deviceUDID) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.deviceUDID) }
+    }
+
+    public var ddiMirrorBaseURL: String {
+        get { defaults.string(forKey: Keys.ddiMirrorBaseURL) ?? "" }
+        set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.ddiMirrorBaseURL) }
+    }
+
     private static let savedRoutesLock = NSLock()
 
     private static func savedRoutesFileURL() -> URL? {
@@ -611,7 +744,248 @@ public final class CredentialStore {
         }
     }
 
-    // MARK: - Internal Bundled MFi Signer
+    // MARK: - Device Pairing (Keychain-backed Remote Pairing & Lockdown)
+
+    private static let keychainService = "dev.reloc.ios.credentials"
+    private static let pairingKeychainAccount = "device.pairing"
+    private static let customMFiCertAccount = "mfi.certificate.p7b"
+    private static let customMFiKeyAccount = "mfi.identity.pk8"
+
+    private static func readKeychainData(account: String) -> Data? {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: keychainService,
+            kSecAttrAccount: account,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    @discardableResult
+    private static func writeKeychainData(_ data: Data, account: String) -> OSStatus {
+        let deleteQuery: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: keychainService,
+            kSecAttrAccount: account,
+        ]
+        SecItemDelete(deleteQuery as CFDictionary)
+
+        let addQuery: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: keychainService,
+            kSecAttrAccount: account,
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData: data,
+        ]
+        return SecItemAdd(addQuery as CFDictionary, nil)
+    }
+
+    private static func deleteKeychainData(account: String) {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: keychainService,
+            kSecAttrAccount: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    private static func pairingFallbackFileURL() -> URL? {
+        let fm = FileManager.default
+        guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = appSupport.appendingPathComponent("Reloc", isDirectory: true)
+        if !fm.fileExists(atPath: dir.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir.appendingPathComponent("device.pairing.plist", isDirectory: false)
+    }
+
+    public static func validatePairingData(_ rawData: Data) throws -> (Data, SavedPairing) {
+        guard !rawData.isEmpty else {
+            throw PairingImportError.invalidFormat(L10n.tr("pairing.import.error.empty"))
+        }
+        guard rawData.count <= 2_000_000 else {
+            throw PairingImportError.oversized
+        }
+        guard let dict = try? PropertyListSerialization.propertyList(from: rawData, options: [], format: nil) as? [String: Any] else {
+            throw PairingImportError.invalidFormat(L10n.tr("pairing.import.error.not_plist"))
+        }
+        let xml = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        let jsonText: String = xml.withUnsafeBytes { ptr in
+            guard let raw = rl_pairing_validate(ptr.baseAddress?.assumingMemoryBound(to: UInt8.self), ptr.count) else {
+                return "{\"ok\":false}"
+            }
+            defer { rl_string_free(raw) }
+            return String(cString: raw)
+        }
+        guard let json = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any],
+              (json["ok"] as? Bool) == true else {
+            let errMsg = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
+                ?? L10n.tr("pairing.import.error.invalid")
+            throw PairingImportError.invalidFormat(errMsg)
+        }
+        let kindStr = json["kind"] as? String ?? "remote_pairing"
+        let kind: PairingKind = (kindStr == "lockdown") ? .lockdown : .remotePairing
+        let identifier = (json["identifier"] as? String) ?? "Reloc"
+        let udid = json["udid"] as? String
+        return (xml, SavedPairing(data: xml, kind: kind, identifier: identifier, udid: udid))
+    }
+
+    @discardableResult
+    public func importPairingData(_ rawData: Data) throws -> SavedPairing {
+        let (xml, pairing) = try Self.validatePairingData(rawData)
+        if Self.writeKeychainData(xml, account: Self.pairingKeychainAccount) != errSecSuccess,
+           let diskURL = Self.pairingFallbackFileURL() {
+            try xml.write(to: diskURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } else if let diskURL = Self.pairingFallbackFileURL() {
+            try? FileManager.default.removeItem(at: diskURL)
+        }
+        if let udid = pairing.udid, !udid.isEmpty {
+            deviceUDID = udid
+        }
+        return pairing
+    }
+
+    @discardableResult
+    public func importPairingFile(from url: URL) throws -> SavedPairing {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        return try importPairingData(data)
+    }
+
+    @discardableResult
+    public func saveOnDevicePairedIdentity(_ rawRecord: Data, hostIRK: Data, udid: String) throws -> SavedPairing {
+        guard hostIRK.count == 16 else {
+            throw PairingImportError.invalidFormat(L10n.tr("pairing.import.error.invalid"))
+        }
+        var dict = (try PropertyListSerialization.propertyList(from: rawRecord, format: nil) as? [String: Any]) ?? [:]
+        dict["reloc_host_irk"] = hostIRK
+        let xml = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        let pairing = try importPairingData(xml)
+        if !udid.isEmpty {
+            deviceUDID = udid
+        }
+        return pairing
+    }
+
+    public func loadOnDeviceRepairingRequest() -> [String: String] {
+        guard let pairing = loadPairing().0,
+              pairing.kind == .remotePairing,
+              let dict = try? PropertyListSerialization.propertyList(from: pairing.data, format: nil) as? [String: Any] else {
+            return [:]
+        }
+        var req: [String: String] = ["record": pairing.data.base64EncodedString()]
+        if let irk = dict["reloc_host_irk"] as? Data, irk.count == 16 {
+            req["host_irk"] = irk.base64EncodedString()
+        }
+        return req
+    }
+
+    public func loadPairing() -> (SavedPairing?, PairingStatus) {
+        let rawData: Data
+        if let kc = Self.readKeychainData(account: Self.pairingKeychainAccount) {
+            rawData = kc
+        } else if let diskURL = Self.pairingFallbackFileURL(),
+                  FileManager.default.fileExists(atPath: diskURL.path),
+                  let disk = try? Data(contentsOf: diskURL) {
+            rawData = disk
+        } else {
+            return (nil, PairingStatus(isLoaded: false, kind: nil, summaryID: nil, errorMessage: nil))
+        }
+        do {
+            let (_, pairing) = try Self.validatePairingData(rawData)
+            return (
+                pairing,
+                PairingStatus(isLoaded: true, kind: pairing.kind, summaryID: pairing.identifier, errorMessage: nil)
+            )
+        } catch {
+            return (nil, PairingStatus(isLoaded: false, kind: nil, summaryID: nil, errorMessage: error.localizedDescription))
+        }
+    }
+
+    public func removePairingFile() {
+        Self.deleteKeychainData(account: Self.pairingKeychainAccount)
+        if let diskURL = Self.pairingFallbackFileURL() {
+            try? FileManager.default.removeItem(at: diskURL)
+        }
+        deviceUDID = ""
+    }
+
+    // MARK: - Bundled & Custom Imported MFi Signer
+
+    public var hasCustomMFiCertificate: Bool {
+        Self.readKeychainData(account: Self.customMFiCertAccount) != nil
+    }
+
+    public var hasCustomMFiPrivateKey: Bool {
+        Self.readKeychainData(account: Self.customMFiKeyAccount) != nil
+    }
+
+    public var hasBundledMFiCredentials: Bool {
+        loadBundledMFiSigner() != nil
+    }
+
+    /// Imports a `.p7b` MFi certificate container or `.pk8` private key into Keychain.
+    /// Returns `"certificate.p7b"` or `"identity.pk8"`.
+    @discardableResult
+    public func importCustomMFiFile(from url: URL) throws -> String {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        let ext = url.pathExtension.lowercased()
+        let lowerName = url.lastPathComponent.lowercased()
+
+        let isCert: Bool
+        if ext == "p7b" || lowerName.contains("cert") {
+            isCert = true
+        } else if ext == "pk8" || lowerName.contains("key") || lowerName.contains("identity") {
+            isCert = false
+        } else {
+            // MFi-v3 PKCS#8 P-256 private key DER is ~67–150 bytes; certificate container is ~500–2000 bytes.
+            isCert = data.count >= 250
+        }
+
+        guard data.count >= 32 && data.count <= 65_536 else {
+            throw PairingImportError.invalidFormat(L10n.tr("mfi.import.error.invalid"))
+        }
+
+        if isCert {
+            if let existingKey = Self.readKeychainData(account: Self.customMFiKeyAccount) {
+                _ = try RLMFiSigner(certificateData: data, privateKeyData: existingKey)
+            }
+            Self.writeKeychainData(data, account: Self.customMFiCertAccount)
+            return "certificate.p7b"
+        } else {
+            if let existingCert = Self.readKeychainData(account: Self.customMFiCertAccount) {
+                _ = try RLMFiSigner(certificateData: existingCert, privateKeyData: data)
+            }
+            Self.writeKeychainData(data, account: Self.customMFiKeyAccount)
+            return "identity.pk8"
+        }
+    }
+
+    public func clearCustomMFiCredentials() {
+        Self.deleteKeychainData(account: Self.customMFiCertAccount)
+        Self.deleteKeychainData(account: Self.customMFiKeyAccount)
+    }
+
+    public func loadCustomMFiSigner() -> RLMFiSigner? {
+        guard let certData = Self.readKeychainData(account: Self.customMFiCertAccount),
+              let keyData = Self.readKeychainData(account: Self.customMFiKeyAccount) else {
+            return nil
+        }
+        return try? RLMFiSigner(certificateData: certData, privateKeyData: keyData)
+    }
+
+    public func loadActiveMFiSigner() -> RLMFiSigner? {
+        loadCustomMFiSigner() ?? loadBundledMFiSigner()
+    }
 
     public func loadBundledMFiSigner() -> RLMFiSigner? {
         let bundle = Bundle.main

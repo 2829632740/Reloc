@@ -446,3 +446,104 @@
 "intent.start_coord.title" = "座標を指定して位置を開始";
 "intent.start_coord.desc" = "指定した緯度・経度（WGS-84 / GCJ-02 対応）で仮想 GPS を開始します。";
 "Locate at (${latitude}, ${longitude})" = "座標 (${latitude}, ${longitude}) に位置を設定";
+
+
+/* iOS 27.4+ Dual-Engine Transport, On-Device Pairing & Personalized DDI */
+"transport.mode.auto.title" = "自動選択（推奨）";
+"transport.mode.auto.subtitle" = "iOS ≤ 27.3.1 では直接仮想アクセサリを使用し、iOS 27.4+ ではループバック CarKit 外設または公式開発者位置シミュレーションへ自動切替します。";
+"transport.mode.carkit.title" = "ループバック外設（CarKit · MFi）";
+"transport.mode.carkit.subtitle" = "10.7.0.1 ループバック経由で carkitd に iAP2/NMEA を注入し、isProducedByAccessory = true を維持します（MFi 証明書必須・iPhone のみ）。";
+"transport.mode.devsim.title" = "公式開発者シミュレーション（MFi 不要）";
+"transport.mode.devsim.subtitle" = "Apple 公式 LocationSimulation（個別 DDI 自動マウント）を使用。iOS 27.4+（iPhone/iPad）完全対応、MFi 不要、15km 制限なし。";
+"transport.mode.virtual.title" = "旧式仮想直結（iOS ≤ 27.3.1 のみ）";
+"transport.mode.virtual.subtitle" = "VPN・ペアリング不要の直結モード（iOS 27.4 以降は accessoryd 権限検証によりブロックされます）。";
+
+"settings.section.transport" = "位置エンジンとデバイス接続（iOS 27.4+ 対応）";
+"settings.transport.mode_picker" = "注入チャネル";
+"settings.transport.loopback_ip" = "ループバック IP";
+"settings.transport.footer" = "iOS 27.4+ では「デベロッパモード」を有効化し、1回だけ「ワンタップ本機ペアリング」を行い、LocalDevVPN / StosVPN 等で 10.7.0.1 ループバックを有効にしてください。Wi-Fi 接続時に DDI を事前キャッシュすることを推奨します。";
+
+"settings.pairing.status_title" = "ペアリング記録";
+"settings.pairing.loaded_fmt" = "設定済み（%@）";
+"settings.pairing.not_loaded" = "未ペアリング";
+"settings.pairing.pair_on_device" = "この端末をワンタップペアリング（PC 不要）";
+"settings.pairing.repair_on_device" = "この端末を再ペアリング";
+"settings.pairing.pip_badge" = "PiP コード表示";
+"settings.pairing.import_file" = "既存のペアリングファイルを読み込む";
+"settings.pairing.import_subtitle" = ".rppairing / .mobiledevicepairing / .plist 対応";
+"settings.verify.button" = "ループバックとサービス接続を確認";
+
+"settings.ddi.title" = "デベロッパディスクイメージ（DDI）";
+"settings.ddi.not_cached_hint" = "未キャッシュ · 初回起動時に自動ダウンロード";
+"settings.ddi.predownload" = "事前キャッシュ";
+"settings.ddi.import_offline" = "オフラインで Image.dmg / trustcache / BuildManifest.plist を読み込む";
+
+"settings.mfi.title" = "MFi-v3 認証情報";
+"settings.mfi.bundled_ready" = "内蔵認証情報が有効です";
+"settings.mfi.custom_ready" = "インポートした認証情報が有効です";
+"settings.mfi.missing_hint" = "未設定（公式開発者シミュレーションは利用可能）";
+"settings.mfi.import_button" = ".p7b/.pk8 読込";
+
+"pairing.error.simulator" = "シミュレータでは本機ペアリングを利用できません。実機で実行してください。";
+"pairing.status.preparing" = "本機ペアリング配信を開始しています…";
+"pairing.error.background_expired" = "バックグラウンド待機時間が終了しました。Reloc に戻って再試行してください。";
+"pairing.error.start_failed" = "ペアリングサービスの開始に失敗しました。";
+"pairing.error.invalid_mdns" = "無効なブロードキャストパラメータが返されました。";
+"pairing.status.goto_settings" = "「設定 → プライバシーとセキュリティ → デベロッパモード」を開き、最下部の「Reloc とペアリング」をタップしてください。";
+"pairing.status.connected" = "接続完了！6桁のペアリングコードを生成しています…";
+"pairing.status.enter_pin" = "システム設定のダイアログに以下の6桁コードを入力してください：";
+"pairing.error.incomplete_record" = "完全なペアリング記録を取得できませんでした。再試行してください。";
+"pairing.status.saved" = "ペアリング記録を安全に保存しました ✓";
+"pairing.error.failed" = "ペアリングが完了しませんでした。";
+"pairing.status.ended" = "ペアリング終了";
+"pairing.status.cancelled" = "ペアリングをキャンセルしました";
+"pairing.error.local_network" = "ローカルネットワーク配信に失敗しました（エラー %d）。設定で Reloc のローカルネットワーク権限を許可してください。";
+"pairing.action.copy_pin" = "コードをコピー";
+"pairing.action.toggle_pip" = "PiP 切替";
+
+"pairing.pip.header" = "Reloc 本機ペアリング案内";
+"pairing.pip.step1.headline" = "① 設定 → プライバシーとセキュリティ → デベロッパモード";
+"pairing.pip.step1.subtitle" = "一番下の「Reloc とペアリング」をタップするとコードが表示されます";
+"pairing.pip.step2.headline" = "② システム接続済み";
+"pairing.pip.step2.subtitle" = "6桁のペアリングコードを生成中…";
+"pairing.pip.pin.headline" = "6桁コードを入力";
+"pairing.pip.pin.subtitle" = "上のコードをデベロッパモードのダイアログに入力してください";
+"pairing.pip.done.headline" = "ペアリング完了";
+"pairing.pip.done.subtitle" = "保存完了！10.7.0.1 ループバックを有効にして測位を開始できます";
+
+"pairing.import.error.oversized" = "ペアリングファイルが 2 MB の上限を超えています。";
+"pairing.import.error.empty" = "ペアリングファイルが空です。";
+"pairing.import.error.not_plist" = "有効な Plist ファイルではありません。";
+"pairing.import.error.invalid" = "ペアリングファイルが無効または不完全です。";
+"pairing.import.success" = "ペアリングファイルを読み込みました。";
+
+"mfi.import.error.invalid" = "無効な MFi ファイル、または鍵ペアが一致しません。";
+"mfi.import.ready" = "%@ を読み込み、MFi-v3 認証の準備が完了しました。";
+"mfi.import.partial" = "%@ を読み込みました。もう一方のファイル（certificate.p7b / identity.pk8）も読み込んでください。";
+
+"ddi.error.dir_unavailable" = "DDI キャッシュフォルダを作成できません。";
+"ddi.error.download_failed" = "DDI のダウンロードに失敗しました（%@）。Wi-Fi で再試行するかオフラインで読み込んでください。";
+"ddi.error.invalid_file" = "無効な DDI ファイル：%@";
+"ddi.status.starting" = "DDI をダウンロードしています…";
+"ddi.status.downloading_file" = "%@ をダウンロード中…";
+"ddi.status.cached_ready" = "ローカルキャッシュ済み（Image.dmg + trustcache + BuildManifest）";
+"ddi.import.complete" = "DDI の3ファイルすべてが揃いました。";
+"ddi.import.partial" = "%@ を読込済み。残り：%@";
+
+"verify.status.checking" = "ループバック経由でデバイスサービスを確認中…";
+"verify.result.virtual_ok" = "直結仮想アクセサリ利用可能（iOS ≤ 27.3.1）✓";
+"verify.result.failed" = "デバイス接続の確認に失敗しました";
+"verify.result.dual_ready" = "両チャネル接続可能（CarKit 外設 + 開発者 LocationSimulation）✓";
+"verify.result.carkit_ready" = "接続確認（CarKit 利用可・開発者 DDI は自動マウント）✓";
+"verify.result.devsim_ready" = "公式開発者 LocationSimulation 準備完了（DDI マウント済）✓";
+"verify.result.devsim_ddi_pending" = "トンネル接続完了（初回開始時に DDI を自動マウント）✓";
+
+"error.pairing.missing" = "ペアリングが未設定です。「設定」タブで「ワンタップペアリング」またはファイル読込を行い、10.7.0.1 ループバック（LocalDevVPN 等）を有効にしてください。";
+"error.ios274.pairing_required" = "iOS 27.4+ ではペアリングなしの仮想外設直結が制限されています。「設定」タブで「ワンタップペアリング」を行い、LocalDevVPN（10.7.0.1 ループバック）を有効にしてください。";
+"error.loopback.carkit_open_failed" = "ループバック CarKit サービスを開けませんでした。10.7.0.1 ループバックを確認するか、公式開発者シミュレーションに切り替えてください。";
+"error.devsim.open_failed" = "公式開発者 LocationSimulation を開始できません。デベロッパモードと 10.7.0.1 ループバックを確認してください。";
+"error.devsim.update_failed" = "開発者シミュレーション座標の更新に失敗しました。";
+
+"map.status.confirmed_devsim" = "開発者シミュ有効 ✓";
+"map.live.confirmed_devsim.title" = "公式開発者位置シミュレーション有効";
+"map.live.confirmed_devsim.subtitle" = "シミュレート位置を確認済み（isSimulatedBySoftware = true）・15km 制限なし";

@@ -446,3 +446,104 @@
 "intent.start_coord.title" = "指定坐标定位";
 "intent.start_coord.desc" = "按自定义经纬度（支持 WGS-84 与 GCJ-02）启动虚拟外设定位，适合自动化与 NFC 联动。";
 "Locate at (${latitude}, ${longitude})" = "定位到坐标 (${latitude}, ${longitude})";
+
+
+/* iOS 27.4+ Dual-Engine Transport, On-Device Pairing & Personalized DDI */
+"transport.mode.auto.title" = "自动选择（推荐）";
+"transport.mode.auto.subtitle" = "iOS ≤ 27.3.1 优先本机直连；iOS 27.4+ 自动切换至回环外设通道（carkit）或官方开发者位置模拟，兼顾外设身份与全版本兼容。";
+"transport.mode.carkit.title" = "回环外设通道（carkit · MFi）";
+"transport.mode.carkit.subtitle" = "通过 10.7.0.1 回环与设备配对连接系统 carkitd 注入 iAP2/NMEA 外设报文，保持 isProducedByAccessory = true（需 MFi 凭据，仅限 iPhone）。";
+"transport.mode.devsim.title" = "官方开发者模拟（免 MFi · 稳定）";
+"transport.mode.devsim.subtitle" = "调用 Apple 开发者模式官方 LocationSimulation 服务（自动挂载个性化 DDI），100% 适配 iOS 27.4+（含 iPad），无需 MFi 凭据、无 15km 回弹限制。";
+"transport.mode.virtual.title" = "旧版虚拟直连（仅 iOS ≤ 27.3.1）";
+"transport.mode.virtual.subtitle" = "免配对、免 VPN 本机虚拟外设直连；iOS 27.4 起已被系统 accessoryd 私有权限拦截。";
+
+"settings.section.transport" = "定位引擎与设备连接（iOS 27.4+ 适配）";
+"settings.transport.mode_picker" = "定位注入通道";
+"settings.transport.loopback_ip" = "本机回环地址";
+"settings.transport.footer" = "在 iOS 27.4+ 上使用回环外设或官方开发者模拟时，请先开启「开发者模式」、完成一次「一键配对」，并在 LocalDevVPN / StosVPN 或代理软件中启用 10.7.0.1 本机回环。建议在正常 Wi-Fi 下预先点击缓存一次 DDI 镜像。";
+
+"settings.pairing.status_title" = "设备配对记录";
+"settings.pairing.loaded_fmt" = "已就绪（%@）";
+"settings.pairing.not_loaded" = "尚未配置设备配对";
+"settings.pairing.pair_on_device" = "一键配对这台设备（免电脑）";
+"settings.pairing.repair_on_device" = "重新配对这台设备";
+"settings.pairing.pip_badge" = "悬浮窗配对码";
+"settings.pairing.import_file" = "导入已有配对文件";
+"settings.pairing.import_subtitle" = "支持 .rppairing / .mobiledevicepairing / .plist";
+"settings.verify.button" = "验证回环与设备服务连通性";
+
+"settings.ddi.title" = "开发者磁盘镜像（DDI）";
+"settings.ddi.not_cached_hint" = "未缓存 · 首次启动开发者模拟时自动下载";
+"settings.ddi.predownload" = "预先缓存";
+"settings.ddi.import_offline" = "离线手动导入 Image.dmg / trustcache / BuildManifest.plist";
+
+"settings.mfi.title" = "MFi-v3 外设凭据";
+"settings.mfi.bundled_ready" = "安装包内置凭据已就绪";
+"settings.mfi.custom_ready" = "自定义导入凭据已生效";
+"settings.mfi.missing_hint" = "未配置（仍可使用官方开发者模拟模式）";
+"settings.mfi.import_button" = "导入 .p7b/.pk8";
+
+"pairing.error.simulator" = "模拟器不支持本机配对，请在真实设备上运行。";
+"pairing.status.preparing" = "正在启动本机配对广播服务…";
+"pairing.error.background_expired" = "后台配对等待时间已结束，请返回 Reloc 重试。";
+"pairing.error.start_failed" = "无法启动本机配对服务。";
+"pairing.error.invalid_mdns" = "配对引擎返回了无效的广播参数。";
+"pairing.status.goto_settings" = "请前往「设置 → 隐私与安全性 → 开发者模式」，滑到底部点击「与 Reloc 配对」。";
+"pairing.status.connected" = "系统已连接，正在协商并生成 6 位配对码…";
+"pairing.status.enter_pin" = "请在系统设置弹窗中输入以下 6 位配对码：";
+"pairing.error.incomplete_record" = "系统未返回完整的配对记录，请重试。";
+"pairing.status.saved" = "设备配对已完成并安全保存 ✓";
+"pairing.error.failed" = "设备配对未完成，请重试。";
+"pairing.status.ended" = "配对流程已结束";
+"pairing.status.cancelled" = "已取消配对";
+"pairing.error.local_network" = "无法发布本地网络配对服务（错误码 %d），请在「设置 → 隐私与安全性 → 本地网络」中允许 Reloc 后重试。";
+"pairing.action.copy_pin" = "复制配对码";
+"pairing.action.toggle_pip" = "切换悬浮窗";
+
+"pairing.pip.header" = "Reloc 本机配对指引";
+"pairing.pip.step1.headline" = "① 打开 设置 → 隐私与安全性 → 开发者模式";
+"pairing.pip.step1.subtitle" = "滑到底部点击「与 Reloc 配对」，配对码将在此实时显示";
+"pairing.pip.step2.headline" = "② 系统已连接";
+"pairing.pip.step2.subtitle" = "正在协商安全通道并生成 6 位配对码…";
+"pairing.pip.pin.headline" = "请输入 6 位配对码";
+"pairing.pip.pin.subtitle" = "请在系统「开发者模式」弹窗中输入上方配对码";
+"pairing.pip.done.headline" = "设备配对成功";
+"pairing.pip.done.subtitle" = "配对记录已保存，开启 10.7.0.1 回环后即可开始定位";
+
+"pairing.import.error.oversized" = "配对文件体积超过 2 MB 上限。";
+"pairing.import.error.empty" = "配对文件为空。";
+"pairing.import.error.not_plist" = "配对文件不是有效的属性列表（Plist）。";
+"pairing.import.error.invalid" = "配对文件内容无效或不完整。";
+"pairing.import.success" = "设备配对文件导入成功。";
+
+"mfi.import.error.invalid" = "MFi 凭据文件无效或公私钥不匹配。";
+"mfi.import.ready" = "已导入 %@，MFi-v3 凭据校验通过并已就绪。";
+"mfi.import.partial" = "已导入 %@，请继续导入配对的另一半文件（certificate.p7b 与 identity.pk8）。";
+
+"ddi.error.dir_unavailable" = "无法创建本地 DDI 缓存目录。";
+"ddi.error.download_failed" = "下载开发者磁盘镜像失败（%@）。可在正常联网下重试或手动离线导入。";
+"ddi.error.invalid_file" = "无效的 DDI 组件文件：%@";
+"ddi.status.starting" = "正在连接镜像源下载个性化 DDI…";
+"ddi.status.downloading_file" = "正在下载 %@…";
+"ddi.status.cached_ready" = "已本地缓存（Image.dmg + trustcache + BuildManifest）";
+"ddi.import.complete" = "DDI 三个核心文件已全部导入就绪。";
+"ddi.import.partial" = "已导入 %@，还需导入：%@";
+
+"verify.status.checking" = "正在通过回环隧道检测设备服务…";
+"verify.result.virtual_ok" = "本机虚拟外设直连可用（iOS ≤ 27.3.1）✓";
+"verify.result.failed" = "设备服务连接验证失败";
+"verify.result.dual_ready" = "双通道均已连通（carkit 外设 + 开发者 LocationSimulation）✓";
+"verify.result.carkit_ready" = "已连通（支持 carkit 外设通道；开发者 DDI 按需挂载）✓";
+"verify.result.devsim_ready" = "官方开发者位置模拟通道已就绪（DDI 已挂载）✓";
+"verify.result.devsim_ddi_pending" = "设备隧道已连通（首次启动模拟时将自动挂载 DDI）✓";
+
+"error.pairing.missing" = "尚未配置设备配对。请先前往「设置」页点击「一键配对这台设备」或导入配对文件，并开启 10.7.0.1 回环（如 LocalDevVPN）。";
+"error.ios274.pairing_required" = "iOS 27.4+ 已限制旧版无配对虚拟外设直连。请前往「设置」页完成一次「一键配对这台设备」并开启 LocalDevVPN（10.7.0.1 回环），即可使用双通道定位。";
+"error.loopback.carkit_open_failed" = "无法打开回环 carkit 外设服务，请检查 10.7.0.1 回环或切换为官方开发者模拟模式。";
+"error.devsim.open_failed" = "无法启动官方开发者位置模拟服务，请确认已开启开发者模式与 10.7.0.1 回环。";
+"error.devsim.update_failed" = "更新开发者位置模拟坐标失败。";
+
+"map.status.confirmed_devsim" = "开发者模拟已生效 ✓";
+"map.live.confirmed_devsim.title" = "官方开发者位置模拟已生效";
+"map.live.confirmed_devsim.subtitle" = "系统已采用模拟坐标（isSimulatedBySoftware = true），无 15km 回弹限制";

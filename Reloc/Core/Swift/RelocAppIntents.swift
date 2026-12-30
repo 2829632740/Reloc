@@ -235,11 +235,12 @@ public struct StartFavoriteLocationIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
+        let shouldRefreshCache = vm.snapshot.activeBackend != .developerSimulation
+        if shouldRefreshCache && (showRefreshGuide || autoJumpToLocationServices) {
             await waitForForegroundWindow()
         }
 
-        if autoJumpToLocationServices {
+        if shouldRefreshCache && autoJumpToLocationServices {
             if #available(iOS 18.2, *) {
                 if showRefreshGuide {
                     vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
@@ -256,7 +257,7 @@ public struct StartFavoriteLocationIntent: AppIntent {
             } else {
                 vm.openLocationServicesSettings()
             }
-        } else if showRefreshGuide {
+        } else if shouldRefreshCache && showRefreshGuide {
             vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
@@ -311,11 +312,12 @@ public struct StartSavedRouteIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
+        let shouldRefreshCache = vm.snapshot.activeBackend != .developerSimulation
+        if shouldRefreshCache && (showRefreshGuide || autoJumpToLocationServices) {
             await waitForForegroundWindow()
         }
 
-        if autoJumpToLocationServices {
+        if shouldRefreshCache && autoJumpToLocationServices {
             if #available(iOS 18.2, *) {
                 if showRefreshGuide {
                     vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
@@ -332,7 +334,7 @@ public struct StartSavedRouteIntent: AppIntent {
             } else {
                 vm.openLocationServicesSettings()
             }
-        } else if showRefreshGuide {
+        } else if shouldRefreshCache && showRefreshGuide {
             vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
@@ -415,11 +417,12 @@ public struct StartCoordinateIntent: AppIntent {
             throw RelocIntentError.sessionFailed(err)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
+        let shouldRefreshCache = vm.snapshot.activeBackend != .developerSimulation
+        if shouldRefreshCache && (showRefreshGuide || autoJumpToLocationServices) {
             await waitForForegroundWindow()
         }
 
-        if autoJumpToLocationServices {
+        if shouldRefreshCache && autoJumpToLocationServices {
             if #available(iOS 18.2, *) {
                 if showRefreshGuide {
                     vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
@@ -436,7 +439,7 @@ public struct StartCoordinateIntent: AppIntent {
             } else {
                 vm.openLocationServicesSettings()
             }
-        } else if showRefreshGuide {
+        } else if shouldRefreshCache && showRefreshGuide {
             vm.launchOneTapLocationRefresh(skipAutoSettingsJump: true)
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
@@ -471,6 +474,7 @@ public struct StopLocationIntent: AppIntent {
     public func perform() async throws -> some IntentResult & ReturnsValue<URL> & OpensIntent {
         let vm = RelocViewModel.shared
         let wasRunning = vm.snapshot.isRunning
+        let wasDevSim = vm.snapshot.activeBackend == .developerSimulation
         if wasRunning {
             vm.stopAndRestore()
         }
@@ -478,11 +482,12 @@ public struct StopLocationIntent: AppIntent {
             return .result(value: systemLocationServicesPrefsURL)
         }
 
-        if showRefreshGuide || autoJumpToLocationServices {
+        let shouldRefreshCache = !wasDevSim
+        if shouldRefreshCache && (showRefreshGuide || autoJumpToLocationServices) {
             await waitForForegroundWindow()
         }
 
-        if autoJumpToLocationServices {
+        if shouldRefreshCache && autoJumpToLocationServices {
             if #available(iOS 18.2, *) {
                 if showRefreshGuide {
                     vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
@@ -499,7 +504,7 @@ public struct StopLocationIntent: AppIntent {
             } else {
                 vm.openLocationServicesSettings()
             }
-        } else if showRefreshGuide {
+        } else if shouldRefreshCache && showRefreshGuide {
             vm.launchOneTapRestoreRefresh(skipAutoSettingsJump: true)
             try? await Task.sleep(nanoseconds: 450_000_000)
         }

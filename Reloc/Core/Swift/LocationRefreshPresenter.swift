@@ -26,18 +26,22 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
     private struct RenderCacheKey: Equatable {
         let outcome: Outcome
         let stepIndex: Int
+        let headerTitleOverride: String?
         let headline: String
         let subtitle: String
         let countdownSeconds: Int?
+        let pinCode: String?
         let languageCode: String
     }
 
     private static let sharedColorSpace = CGColorSpaceCreateDeviceRGB()
 
     private var stepIndex: Int = 1
+    private var headerTitleOverride: String?
     private var headline: String = L10n.tr("pip.preparing.headline")
     private var subtitle: String = L10n.tr("pip.preparing.subtitle")
     private var countdownSeconds: Int?
+    private var pinCode: String?
     private var outcome: Outcome = .inProgress
     private var frameCounter: Int64 = 0
     private var wantsAutoStart = false
@@ -63,11 +67,13 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
 
         let clampedSecs = max(5, min(30, countdownSeconds))
         self.stepIndex = 1
+        self.headerTitleOverride = nil
         self.headline = L10n.tr("pip.step1.headline")
         self.subtitle = isDistant
             ? L10n.format("pip.step1.distant_subtitle_seconds", clampedSecs)
             : L10n.format("pip.step1.subtitle_seconds", clampedSecs)
         self.countdownSeconds = nil
+        self.pinCode = nil
         self.outcome = .inProgress
         self.wantsAutoStart = true
 
@@ -124,8 +130,82 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         self.headline = headline
         self.subtitle = subtitle
         self.countdownSeconds = countdown
+        self.pinCode = nil
         self.outcome = .inProgress
         enqueueCurrentFrame()
+    }
+
+    func startPairingGuide() {
+        dismissTimer?.invalidate()
+        dismissTimer = nil
+        stopHeartbeat()
+
+        self.stepIndex = 1
+        self.headerTitleOverride = L10n.tr("pairing.pip.header")
+        self.headline = L10n.tr("pairing.pip.step1.headline")
+        self.subtitle = L10n.tr("pairing.pip.step1.subtitle")
+        self.countdownSeconds = nil
+        self.pinCode = nil
+        self.outcome = .inProgress
+        self.wantsAutoStart = true
+
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            isSupported = false
+            wantsAutoStart = false
+            return
+        }
+        isSupported = true
+        guard ensureControllerAttached() else {
+            wantsAutoStart = false
+            return
+        }
+        configureAudioSession()
+        enqueueCurrentFrame()
+        startHeartbeat()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.tryStartPiPIfDesired()
+        }
+    }
+
+    func updatePairingGuide(step: Int, headline: String, subtitle: String, pin: String? = nil) {
+        if self.outcome == .inProgress,
+           self.stepIndex == step,
+           self.headline == headline,
+           self.subtitle == subtitle,
+           self.pinCode == pin {
+            return
+        }
+        self.stepIndex = step
+        self.headerTitleOverride = L10n.tr("pairing.pip.header")
+        self.headline = headline
+        self.subtitle = subtitle
+        self.countdownSeconds = nil
+        self.pinCode = pin
+        self.outcome = .inProgress
+        enqueueCurrentFrame()
+    }
+
+    func finishPairingGuide(succeeded: Bool, message: String) {
+        stopHeartbeat()
+        self.outcome = succeeded ? .succeeded : .failed
+        self.stepIndex = succeeded ? 3 : self.stepIndex
+        self.headerTitleOverride = L10n.tr("pairing.pip.header")
+        self.headline = succeeded ? L10n.tr("pairing.pip.done.headline") : L10n.tr("pip.finish.cancelled.headline")
+        self.subtitle = message
+        self.countdownSeconds = nil
+        self.pinCode = nil
+        self.wantsAutoStart = false
+        enqueueCurrentFrame()
+
+        dismissTimer?.invalidate()
+        let dTimer = Timer(timeInterval: succeeded ? 3.5 : 2.5, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.teardown()
+            }
+        }
+        RunLoop.main.add(dTimer, forMode: .common)
+        dismissTimer = dTimer
     }
 
     func finishLocationRefresh(succeeded: Bool, message: String, headline: String? = nil) {
@@ -135,6 +215,7 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         self.headline = headline ?? (succeeded ? L10n.tr("pip.finish.succeeded.headline") : L10n.tr("pip.finish.cancelled.headline"))
         self.subtitle = message
         self.countdownSeconds = nil
+        self.pinCode = nil
         self.wantsAutoStart = false
         enqueueCurrentFrame()
 
@@ -310,9 +391,11 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         let renderKey = RenderCacheKey(
             outcome: outcome,
             stepIndex: stepIndex,
+            headerTitleOverride: headerTitleOverride,
             headline: headline,
             subtitle: subtitle,
             countdownSeconds: countdownSeconds,
+            pinCode: pinCode,
             languageCode: L10n.resolvedLanguageCode
         )
 
@@ -461,7 +544,7 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         headerPara.baseWritingDirection = writingDirection
         headerPara.lineBreakMode = .byTruncatingTail
 
-        let headerText = L10n.tr("pip.header") as NSString
+        let headerText = (headerTitleOverride ?? L10n.tr("pip.header")) as NSString
         headerText.draw(
             in: CGRect(x: isRTL ? 24 : 46, y: 20, width: rect.width - 70, height: 32),
             withAttributes: [
@@ -491,7 +574,40 @@ final class LocationRefreshPresenter: NSObject, ObservableObject {
         UIColor.white.withAlphaComponent(0.12).setFill()
         UIRectFill(CGRect(x: 24, y: 58, width: rect.width - 48, height: 1.5))
 
-        if let secs = countdownSeconds {
+        if let pin = pinCode, !pin.isEmpty {
+            let formattedPin: String = {
+                let chars = Array(pin)
+                if chars.count == 6 {
+                    return String(chars[0...2]) + " " + String(chars[3...5])
+                }
+                return pin
+            }()
+            let pinPara = NSMutableParagraphStyle()
+            pinPara.alignment = .center
+            pinPara.baseWritingDirection = .leftToRight
+            (formattedPin as NSString).draw(
+                in: CGRect(x: 24, y: 68, width: rect.width - 48, height: 86),
+                withAttributes: [
+                    .font: UIFont.monospacedDigitSystemFont(ofSize: 70, weight: .bold),
+                    .foregroundColor: UIColor(red: 0.32, green: 0.86, blue: 0.98, alpha: 1),
+                    .kern: 4.0,
+                    .paragraphStyle: pinPara,
+                ]
+            )
+
+            let hintPara = NSMutableParagraphStyle()
+            hintPara.alignment = .center
+            hintPara.lineBreakMode = .byWordWrapping
+            hintPara.baseWritingDirection = writingDirection
+            (subtitle as NSString).draw(
+                in: CGRect(x: 24, y: 158, width: rect.width - 48, height: 54),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 20, weight: .medium),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.84),
+                    .paragraphStyle: hintPara,
+                ]
+            )
+        } else if let secs = countdownSeconds {
             let text = (secs > 0 ? L10n.format("pip.countdown.seconds", secs) : L10n.tr("pip.countdown.now")) as NSString
             let bigPara = NSMutableParagraphStyle()
             bigPara.alignment = .center

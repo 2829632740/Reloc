@@ -1,4 +1,15 @@
 import Foundation
+import RelocDeviceBridge
+
+public enum ActiveTransportBackend: String, Equatable, Sendable {
+    case virtualAccessory
+    case loopbackAccessory
+    case developerSimulation
+
+    public var isDeveloperSimulation: Bool {
+        self == .developerSimulation
+    }
+}
 
 public struct ProtocolEvent: Identifiable, Sendable {
     public let id = UUID()
@@ -18,6 +29,7 @@ public struct ProtocolEvent: Identifiable, Sendable {
 public struct SessionSnapshot: Equatable, Sendable {
     public var isRunning: Bool = false
     public var mode: SessionMode = .send
+    public var activeBackend: ActiveTransportBackend? = nil
     public var linkReady: Bool = false
     public var identified: Bool = false
     public var authenticated: Bool = false
@@ -26,6 +38,37 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var lastError: String? = nil
 
     public init() {}
+}
+
+public struct LoopbackConnectionConfig: Sendable {
+    public var transportMode: InjectionTransportMode
+    public var host: String
+    public var remotePort: UInt16
+    public var lockdownPort: UInt16
+    public var pairing: SavedPairing?
+    public var cachedDiscoveredPort: UInt16?
+    public var ddiMirrorBaseURL: String?
+    public var isPhoneDevice: Bool
+
+    public init(
+        transportMode: InjectionTransportMode = .auto,
+        host: String = "10.7.0.1",
+        remotePort: UInt16 = 49152,
+        lockdownPort: UInt16 = 62078,
+        pairing: SavedPairing? = nil,
+        cachedDiscoveredPort: UInt16? = nil,
+        ddiMirrorBaseURL: String? = nil,
+        isPhoneDevice: Bool = true
+    ) {
+        self.transportMode = transportMode
+        self.host = host
+        self.remotePort = remotePort
+        self.lockdownPort = lockdownPort
+        self.pairing = pairing
+        self.cachedDiscoveredPort = cachedDiscoveredPort
+        self.ddiMirrorBaseURL = ddiMirrorBaseURL
+        self.isPhoneDevice = isPhoneDevice
+    }
 }
 
 public enum SessionMode: String, Sendable {
@@ -89,6 +132,8 @@ public final class AccessoryLocationSession {
     private var activeLink: IAP2Link?
     private var activeSocket: RLStreamSocket?
     private var activeVirtualTransport: RLVirtualAccessoryTransport?
+    private var activeTunnelHandle: UInt64 = 0
+    private var activeDevSimHandle: UInt64 = 0
     private var coreLocationConfirmed = false
     private var microJitterEnabled = false
     private var fastBurstUntil: TimeInterval = 0
@@ -110,6 +155,7 @@ public final class AccessoryLocationSession {
     private let onLocationStopped: (@Sendable () -> Void)?
     private let onSubscriptionRestarted: (@Sendable () -> Void)?
     private let onReconnecting: (@Sendable () -> Void)?
+    private let onDiscoveredPort: (@Sendable (UInt16) -> Void)?
 
     public init(
         id: UUID = UUID(),
@@ -125,7 +171,8 @@ public final class AccessoryLocationSession {
         onLocationRequested: (@Sendable () -> Void)? = nil,
         onLocationStopped: (@Sendable () -> Void)? = nil,
         onSubscriptionRestarted: (@Sendable () -> Void)? = nil,
-        onReconnecting: (@Sendable () -> Void)? = nil
+        onReconnecting: (@Sendable () -> Void)? = nil,
+        onDiscoveredPort: (@Sendable (UInt16) -> Void)? = nil
     ) {
         self.id = id
         self.locationBox = LiveLocationBox(initialLocation)
@@ -141,6 +188,7 @@ public final class AccessoryLocationSession {
         self.onLocationStopped = onLocationStopped
         self.onSubscriptionRestarted = onSubscriptionRestarted
         self.onReconnecting = onReconnecting
+        self.onDiscoveredPort = onDiscoveredPort
     }
 
     private static var monotonicNow: TimeInterval {
@@ -175,6 +223,7 @@ public final class AccessoryLocationSession {
                 emitEvent("joystick_lock_released")
             }
             sock?.nudge()
+            wakeBackoffSleep()
         } else {
             if trajectoryDriver?.holdForRelock() == true {
                 emitEvent("trajectory_held_for_relock")
@@ -191,6 +240,7 @@ public final class AccessoryLocationSession {
         let sock = activeSocket
         stateLock.unlock()
         sock?.nudge()
+        wakeBackoffSleep()
     }
 
     public func setTrajectorySpeed(_ mps: Double) {
@@ -221,6 +271,7 @@ public final class AccessoryLocationSession {
             let sock = activeSocket
             stateLock.unlock()
             sock?.nudge()
+            wakeBackoffSleep()
         }
     }
 
@@ -247,6 +298,7 @@ public final class AccessoryLocationSession {
         let sock = activeSocket
         stateLock.unlock()
         sock?.nudge()
+        wakeBackoffSleep()
     }
 
     /// Stores the most recent known internal real location so stop-time accuracy degradation
@@ -280,6 +332,7 @@ public final class AccessoryLocationSession {
         let sock = activeSocket
         stateLock.unlock()
         sock?.nudge()
+        wakeBackoffSleep()
     }
 
     /// Requests a clean iAP2 link reset & immediate reconnect (e.g. if `0xFFFA` or lock stalls).
@@ -327,8 +380,88 @@ public final class AccessoryLocationSession {
         return result
     }
 
-    /// Verifies a local virtual endpoint through a real iAP2 SYN exchange, without pairing.
-    public static func verifyConnection() async throws {
+    private static func makeBridgeError(_ message: String, code: Int = 1) -> NSError {
+        NSError(domain: "dev.reloc.device-bridge", code: code, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private static func resolveConnectionPort(
+        pairing: SavedPairing,
+        loopback: LoopbackConnectionConfig,
+        preferFreshDiscovery: Bool = false
+    ) async -> (port: UInt16, discovered: UInt16?) {
+        switch pairing.kind {
+        case .lockdown:
+            return (loopback.lockdownPort, nil)
+        case .remotePairing:
+            if !preferFreshDiscovery, let cached = loopback.cachedDiscoveredPort, cached > 0 {
+                return (cached, nil)
+            }
+            if let found = await RemotePairingDiscovery.discoverPort(record: pairing.data) {
+                return (found, found)
+            }
+            return (loopback.cachedDiscoveredPort ?? loopback.remotePort, nil)
+        }
+    }
+
+    /// Verifies connectivity for the selected transport mode (or automatic iOS 27.4 cascade).
+    public static func verifyConnection(
+        loopback: LoopbackConnectionConfig = LoopbackConnectionConfig(),
+        mfiSigner: RLMFiSigner? = nil
+    ) async throws -> String {
+        if loopback.transportMode == .virtualAccessory {
+            try await verifyVirtualConnection()
+            return L10n.tr("verify.result.virtual_ok")
+        }
+        if loopback.transportMode == .auto, mfiSigner != nil {
+            if (try? await verifyVirtualConnection()) != nil {
+                return L10n.tr("verify.result.virtual_ok")
+            }
+        }
+        guard let pairing = loopback.pairing else {
+            throw makeBridgeError(L10n.tr("error.pairing.missing"))
+        }
+        let resolved = await resolveConnectionPort(pairing: pairing, loopback: loopback, preferFreshDiscovery: true)
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let jsonText: String = pairing.data.withUnsafeBytes { ptr in
+                    loopback.host.withCString { hostCStr in
+                        guard let raw = rl_device_pairing_verify(
+                            ptr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                            ptr.count,
+                            hostCStr,
+                            resolved.port
+                        ) else {
+                            return "{\"ok\":false}"
+                        }
+                        defer { rl_string_free(raw) }
+                        return String(cString: raw)
+                    }
+                }
+                guard let obj = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any],
+                      (obj["ok"] as? Bool) == true else {
+                    let errMsg = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
+                        ?? L10n.tr("verify.result.failed")
+                    continuation.resume(throwing: makeBridgeError(errMsg))
+                    return
+                }
+                let hasCarKit = (obj["carkit_service"] as? String)?.isEmpty == false
+                let dtMounted = (obj["dtservicehub_mounted"] as? Bool) == true
+                let summary: String
+                if hasCarKit && dtMounted {
+                    summary = L10n.tr("verify.result.dual_ready")
+                } else if hasCarKit {
+                    summary = L10n.tr("verify.result.carkit_ready")
+                } else if dtMounted {
+                    summary = L10n.tr("verify.result.devsim_ready")
+                } else {
+                    summary = L10n.tr("verify.result.devsim_ddi_pending")
+                }
+                continuation.resume(returning: summary)
+            }
+        }
+    }
+
+    private static func verifyVirtualConnection() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
@@ -345,44 +478,252 @@ public final class AccessoryLocationSession {
         }
     }
 
-    /// Uses the same MFi / NMEA session and refresh workflow over a software-only endpoint.
-    public func start(configuration: SessionConfiguration, mfiSigner: RLMFiSigner) {
+    /// Starts location injection across Virtual Accessory (iOS <= 27.3.1), Loopback CarKit iAP2,
+    /// or Official Developer LocationSimulation (iOS 17–27.4+), with automatic fallback and self-healing.
+    public func start(
+        configuration: SessionConfiguration,
+        loopback: LoopbackConnectionConfig = LoopbackConnectionConfig(),
+        mfiSigner: RLMFiSigner?
+    ) {
         resetCancellation()
-        queue.async { [weak self] in
+        Task { [weak self] in
             guard let self else { return }
-            // Wall-clock deadline respects real elapsed time across device sleep / screen lock.
-            let wallDeadline = configuration.durationSeconds > 0
-                ? Date().addingTimeInterval(configuration.durationSeconds) : nil
-            var finalSnapshot = SessionSnapshot()
-            finalSnapshot.mode = configuration.mode
-            finalSnapshot.isRunning = true
-            self.onSnapshot(finalSnapshot)
-            var shouldReconnect = true
-            var consecutiveFailures = 0
-            while shouldReconnect && !self.isCancelled() {
-                if let wallDeadline, Date() >= wallDeadline { break }
-                self.sleepCondition.lock()
-                self.wakeReconnectRequested = false
-                self.sleepCondition.unlock()
-                var reconnectDelay: TimeInterval = 0.5
+            var currentPort: UInt16 = loopback.cachedDiscoveredPort ?? loopback.remotePort
+            if let pairing = loopback.pairing, loopback.transportMode != .virtualAccessory {
+                let resolved = await Self.resolveConnectionPort(pairing: pairing, loopback: loopback, preferFreshDiscovery: false)
+                currentPort = resolved.port
+                if let discovered = resolved.discovered {
+                    self.onDiscoveredPort?(discovered)
+                }
+            }
+            self.queue.async { [weak self] in
+                self?.runUnifiedSessionLoop(
+                    configuration: configuration,
+                    loopback: loopback,
+                    initialPort: currentPort,
+                    mfiSigner: mfiSigner
+                )
+            }
+        }
+    }
+
+    private func discoverFreshPortBlocking(record: Data, fallback: UInt16) -> UInt16 {
+        let sem = DispatchSemaphore(value: 0)
+        var discovered: UInt16?
+        Task { @MainActor in
+            discovered = await RemotePairingDiscovery.discoverPort(record: record)
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 5.2)
+        if let discovered {
+            onDiscoveredPort?(discovered)
+            return discovered
+        }
+        return fallback
+    }
+
+    private func ensureDDIDownloadedBlocking(customBaseURL: String?) throws -> CachedDDIPaths {
+        if let cached = DeveloperDiskImageManager.shared.cachedPaths() {
+            return cached
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var result: Result<CachedDDIPaths, Error> = .failure(Self.makeBridgeError("DDI download cancelled"))
+        Task { [weak self] in
+            do {
+                let paths = try await DeveloperDiskImageManager.shared.ensureDownloaded(
+                    customBaseURL: customBaseURL
+                ) { [weak self] statusMsg in
+                    self?.emitEvent("ddi_download_progress", details: ["status": statusMsg])
+                }
+                result = .success(paths)
+            } catch {
+                result = .failure(error)
+            }
+            sem.signal()
+        }
+        while sem.wait(timeout: .now() + 0.25) == .timedOut {
+            if isCancelled() {
+                throw Self.makeBridgeError("Cancelled during DDI download")
+            }
+        }
+        return try result.get()
+    }
+
+    private func openLoopbackCarKitSocket(
+        pairing: SavedPairing,
+        host: String,
+        port: UInt16
+    ) throws -> (handle: UInt64, socket: RLStreamSocket, service: String) {
+        let servicePref = "com.apple.carkit.service"
+        let jsonText: String = pairing.data.withUnsafeBytes { ptr in
+            host.withCString { hostCStr in
+                servicePref.withCString { svcCStr in
+                    guard let raw = rl_rppairing_open_service(
+                        ptr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        ptr.count,
+                        hostCStr,
+                        port,
+                        svcCStr
+                    ) else {
+                        return "{\"ok\":false}"
+                    }
+                    defer { rl_string_free(raw) }
+                    return String(cString: raw)
+                }
+            }
+        }
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any],
+              (obj["ok"] as? Bool) == true,
+              let handleNum = obj["handle"] as? NSNumber,
+              let fdNum = obj["fd"] as? NSNumber,
+              fdNum.int32Value >= 0 else {
+            let errMsg = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
+                ?? L10n.tr("error.loopback.carkit_open_failed")
+            throw Self.makeBridgeError(errMsg)
+        }
+        let handle = handleNum.uint64Value
+        let fd = fdNum.int32Value
+        let serviceName = (obj["service"] as? String) ?? servicePref
+        let socket = RLStreamSocket(fileDescriptor: fd)
+        return (handle, socket, serviceName)
+    }
+
+    private func openDevSimHandle(
+        pairing: SavedPairing,
+        host: String,
+        port: UInt16,
+        initialCoord: TargetLocation,
+        ddiMirrorBaseURL: String?
+    ) throws -> (handle: UInt64, ddiMounted: Bool, service: String) {
+        func invokeOpen(ddi: CachedDDIPaths?) -> [String: Any] {
+            let imgStr = ddi?.imagePath ?? ""
+            let tcStr = ddi?.trustCachePath ?? ""
+            let manStr = ddi?.manifestPath ?? ""
+            let jsonText: String = pairing.data.withUnsafeBytes { ptr in
+                host.withCString { hostCStr in
+                    imgStr.withCString { imgCStr in
+                        tcStr.withCString { tcCStr in
+                            manStr.withCString { manCStr in
+                                guard let raw = rl_devsim_open(
+                                    ptr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                                    ptr.count,
+                                    hostCStr,
+                                    port,
+                                    initialCoord.latitude,
+                                    initialCoord.longitude,
+                                    ddi == nil ? nil : imgCStr,
+                                    ddi == nil ? nil : tcCStr,
+                                    ddi == nil ? nil : manCStr
+                                ) else {
+                                    return "{\"ok\":false}"
+                                }
+                                defer { rl_string_free(raw) }
+                                return String(cString: raw)
+                            }
+                        }
+                    }
+                }
+            }
+            return ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any]) ?? ["ok": false]
+        }
+
+        let cachedDDI = DeveloperDiskImageManager.shared.cachedPaths()
+        var obj = invokeOpen(ddi: cachedDDI)
+        if (obj["ok"] as? Bool) != true && (obj["ddi_required"] as? Bool) == true {
+            emitEvent("ddi_prepare_started")
+            let downloaded = try ensureDDIDownloadedBlocking(customBaseURL: ddiMirrorBaseURL)
+            emitEvent("ddi_mounting_started")
+            obj = invokeOpen(ddi: downloaded)
+        }
+
+        guard (obj["ok"] as? Bool) == true,
+              let handleNum = obj["handle"] as? NSNumber,
+              handleNum.uint64Value != 0 else {
+            let errMsg = (obj["error"] as? String) ?? L10n.tr("error.devsim.open_failed")
+            throw Self.makeBridgeError(errMsg)
+        }
+        return (
+            handleNum.uint64Value,
+            (obj["ddi_mounted"] as? Bool) == true,
+            (obj["service"] as? String) ?? "LocationSimulation"
+        )
+    }
+
+    private func runUnifiedSessionLoop(
+        configuration: SessionConfiguration,
+        loopback: LoopbackConnectionConfig,
+        initialPort: UInt16,
+        mfiSigner: RLMFiSigner?
+    ) {
+        let wallDeadline = configuration.durationSeconds > 0
+            ? Date().addingTimeInterval(configuration.durationSeconds) : nil
+        var finalSnapshot = SessionSnapshot()
+        finalSnapshot.mode = configuration.mode
+        finalSnapshot.isRunning = true
+        onSnapshot(finalSnapshot)
+
+        var activePort = initialPort
+        var virtualBlockedOnThisOS = (loopback.transportMode != .auto && loopback.transportMode != .virtualAccessory)
+        var loopbackCarKitUnavailable = false
+        var shouldReconnect = true
+        var consecutiveFailures = 0
+
+        while shouldReconnect && !isCancelled() {
+            if let wallDeadline, Date() >= wallDeadline { break }
+            sleepCondition.lock()
+            wakeReconnectRequested = false
+            sleepCondition.unlock()
+            var reconnectDelay: TimeInterval = 0.5
+
+            // Determine which backend to run on this attempt.
+            let chosenBackend: ActiveTransportBackend
+            switch loopback.transportMode {
+            case .virtualAccessory:
+                chosenBackend = .virtualAccessory
+            case .loopbackAccessory:
+                chosenBackend = .loopbackAccessory
+            case .developerSimulation:
+                chosenBackend = .developerSimulation
+            case .auto:
+                if !virtualBlockedOnThisOS && mfiSigner != nil {
+                    chosenBackend = .virtualAccessory
+                } else if !loopbackCarKitUnavailable && mfiSigner != nil && loopback.isPhoneDevice && loopback.pairing != nil {
+                    chosenBackend = .loopbackAccessory
+                } else {
+                    chosenBackend = .developerSimulation
+                }
+            }
+
+            switch chosenBackend {
+            case .virtualAccessory:
+                guard let signer = mfiSigner else {
+                    finalSnapshot.lastError = L10n.tr("error.mfi_unavailable")
+                    shouldReconnect = false
+                    break
+                }
                 do {
                     let transport = try RLVirtualAccessoryTransport { [weak self] event, details in
                         self?.emitEvent(event, details: details)
                     }
-                    self.stateLock.lock()
-                    self.activeVirtualTransport = transport
+                    stateLock.lock()
+                    activeVirtualTransport = transport
                     let cancelled = self.cancelled
-                    self.stateLock.unlock()
+                    stateLock.unlock()
                     defer {
                         transport.close()
-                        self.stateLock.lock()
-                        self.activeVirtualTransport = nil
-                        self.stateLock.unlock()
+                        stateLock.lock()
+                        activeVirtualTransport = nil
+                        stateLock.unlock()
                     }
                     if cancelled { break }
-                    let outcome = self.runOnSocket(
-                        socket: transport.socket, configuration: configuration, mfiSigner: mfiSigner,
-                        initialSnapshot: finalSnapshot, overallWallDeadline: wallDeadline, keepRunningOnExit: true
+                    finalSnapshot.activeBackend = .virtualAccessory
+                    let outcome = runOnSocket(
+                        socket: transport.socket,
+                        configuration: configuration,
+                        mfiSigner: signer,
+                        initialSnapshot: finalSnapshot,
+                        overallWallDeadline: wallDeadline,
+                        keepRunningOnExit: true
                     )
                     switch outcome {
                     case .completed(let count):
@@ -395,8 +736,8 @@ public final class AccessoryLocationSession {
                         finalSnapshot.packetsAcknowledged = count
                         consecutiveFailures = 0
                         reconnectDelay = 0.4
-                        self.onReconnecting?()
-                        self.emitEvent("virtual_accessory_reconnecting", details: ["reason": reason])
+                        onReconnecting?()
+                        emitEvent("virtual_accessory_reconnecting", details: ["reason": reason])
                     case .recoverableError(let message, let didSendPackets, let count):
                         finalSnapshot.packetsAcknowledged = count
                         if didSendPackets {
@@ -406,8 +747,8 @@ public final class AccessoryLocationSession {
                             consecutiveFailures += 1
                             reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
                         }
-                        self.onReconnecting?()
-                        self.emitEvent("virtual_accessory_reconnecting", details: [
+                        onReconnecting?()
+                        emitEvent("virtual_accessory_reconnecting", details: [
                             "reason": message,
                             "backoff_s": reconnectDelay,
                         ])
@@ -415,32 +756,370 @@ public final class AccessoryLocationSession {
                 } catch {
                     let message = error.localizedDescription
                     let nsError = error as NSError
-                    // Only stop permanently for incompatible framework/ABI errors (code == 2).
-                    // Transient failures (e.g. accessoryd restart / screen-lock transition) keep retrying
-                    // with capped exponential backoff so multi-hour sessions self-heal automatically.
-                    let isPermanent = nsError.domain == "dev.reloc.virtual-accessory" && nsError.code == 2
+                    // On iOS 27.4+, `createConnectionWithType:0` returns nil immediately in `.auto` mode:
+                    // seamlessly pivot to Paired Loopback (CarKit iAP2 / Developer LocationSimulation)!
+                    if loopback.transportMode == .auto && finalSnapshot.packetsAcknowledged == 0 {
+                        virtualBlockedOnThisOS = true
+                        emitEvent("virtual_accessory_unavailable_fallback", details: ["reason": message])
+                        if loopback.pairing == nil {
+                            finalSnapshot.lastError = L10n.tr("error.ios274.pairing_required")
+                            shouldReconnect = false
+                        } else {
+                            reconnectDelay = 0.05
+                        }
+                    } else {
+                        let isPermanent = nsError.domain == "dev.reloc.virtual-accessory" && nsError.code == 2
+                        consecutiveFailures += 1
+                        emitEvent("virtual_accessory_error", details: [
+                            "detail": message,
+                            "attempt": consecutiveFailures,
+                        ], isError: true)
+                        finalSnapshot.lastError = message
+                        if isPermanent {
+                            shouldReconnect = false
+                        } else {
+                            onSnapshot(finalSnapshot)
+                            onReconnecting?()
+                            reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
+                        }
+                    }
+                }
+
+            case .loopbackAccessory:
+                guard let signer = mfiSigner else {
+                    finalSnapshot.lastError = L10n.tr("error.mfi_unavailable")
+                    shouldReconnect = false
+                    break
+                }
+                guard let pairing = loopback.pairing else {
+                    finalSnapshot.lastError = L10n.tr("error.pairing.missing")
+                    shouldReconnect = false
+                    break
+                }
+                let connectPort = pairing.kind == .lockdown ? loopback.lockdownPort : activePort
+                do {
+                    let opened = try openLoopbackCarKitSocket(
+                        pairing: pairing,
+                        host: loopback.host,
+                        port: connectPort
+                    )
+                    emitEvent("loopback_carkit_connected", details: [
+                        "service": opened.service,
+                        "host": loopback.host,
+                        "port": Int(connectPort),
+                    ])
+                    stateLock.lock()
+                    activeTunnelHandle = opened.handle
+                    let cancelled = self.cancelled
+                    stateLock.unlock()
+                    defer {
+                        opened.socket.close()
+                        stateLock.lock()
+                        let h = activeTunnelHandle
+                        activeTunnelHandle = 0
+                        stateLock.unlock()
+                        if h != 0 {
+                            rl_rppairing_close_service(h)
+                        }
+                    }
+                    if cancelled { break }
+                    finalSnapshot.activeBackend = .loopbackAccessory
+                    let outcome = runOnSocket(
+                        socket: opened.socket,
+                        configuration: configuration,
+                        mfiSigner: signer,
+                        initialSnapshot: finalSnapshot,
+                        overallWallDeadline: wallDeadline,
+                        keepRunningOnExit: true
+                    )
+                    switch outcome {
+                    case .completed(let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        shouldReconnect = false
+                    case .fatalError(let message):
+                        finalSnapshot.lastError = message
+                        shouldReconnect = false
+                    case .reconnectRequested(let reason, let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        consecutiveFailures = 0
+                        reconnectDelay = 0.4
+                        onReconnecting?()
+                        emitEvent("loopback_carkit_reconnecting", details: ["reason": reason])
+                    case .recoverableError(let message, let didSendPackets, let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        if didSendPackets {
+                            consecutiveFailures = 0
+                            reconnectDelay = 0.5
+                        } else {
+                            consecutiveFailures += 1
+                            if pairing.kind == .remotePairing {
+                                activePort = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                            }
+                            reconnectDelay = min(20.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+                        }
+                        onReconnecting?()
+                        emitEvent("loopback_carkit_reconnecting", details: [
+                            "reason": message,
+                            "backoff_s": reconnectDelay,
+                        ])
+                    }
+                } catch {
+                    let message = error.localizedDescription
+                    if pairing.kind == .remotePairing && consecutiveFailures == 0 {
+                        let refreshed = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                        if refreshed != activePort {
+                            activePort = refreshed
+                            reconnectDelay = 0.1
+                            consecutiveFailures += 1
+                            continue
+                        }
+                    }
+                    // In `.auto` mode, if CarKit service itself isn't exposed or was restricted on this device/OS,
+                    // fall back automatically to Official Developer LocationSimulation!
+                    if loopback.transportMode == .auto && finalSnapshot.packetsAcknowledged == 0
+                        && (message.contains("carkit") || message.contains("无法启动服务")) {
+                        loopbackCarKitUnavailable = true
+                        emitEvent("loopback_carkit_fallback_to_devsim", details: ["reason": message])
+                        reconnectDelay = 0.05
+                    } else {
+                        consecutiveFailures += 1
+                        emitEvent("loopback_carkit_error", details: [
+                            "detail": message,
+                            "attempt": consecutiveFailures,
+                        ], isError: true)
+                        finalSnapshot.lastError = message
+                        onSnapshot(finalSnapshot)
+                        if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
+                            shouldReconnect = false
+                        } else {
+                            onReconnecting?()
+                            reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+                        }
+                    }
+                }
+
+            case .developerSimulation:
+                guard let pairing = loopback.pairing else {
+                    finalSnapshot.lastError = L10n.tr("error.pairing.missing")
+                    shouldReconnect = false
+                    break
+                }
+                let connectPort = pairing.kind == .lockdown ? loopback.lockdownPort : activePort
+                let startCoord = currentComparisonLocation()
+                do {
+                    let opened = try openDevSimHandle(
+                        pairing: pairing,
+                        host: loopback.host,
+                        port: connectPort,
+                        initialCoord: startCoord,
+                        ddiMirrorBaseURL: loopback.ddiMirrorBaseURL
+                    )
+                    emitEvent("devsim_connected", details: [
+                        "service": opened.service,
+                        "ddi_mounted": opened.ddiMounted,
+                        "host": loopback.host,
+                        "port": Int(connectPort),
+                    ])
+                    stateLock.lock()
+                    activeDevSimHandle = opened.handle
+                    let cancelled = self.cancelled
+                    stateLock.unlock()
+                    defer {
+                        stateLock.lock()
+                        let h = activeDevSimHandle
+                        activeDevSimHandle = 0
+                        stateLock.unlock()
+                        if h != 0 {
+                            rl_devsim_close(h)
+                        }
+                    }
+                    if cancelled { break }
+                    finalSnapshot.activeBackend = .developerSimulation
+                    let outcome = runOnDeveloperSimulation(
+                        handle: opened.handle,
+                        configuration: configuration,
+                        initialSnapshot: finalSnapshot,
+                        overallWallDeadline: wallDeadline
+                    )
+                    switch outcome {
+                    case .completed(let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        shouldReconnect = false
+                    case .fatalError(let message):
+                        finalSnapshot.lastError = message
+                        shouldReconnect = false
+                    case .reconnectRequested(let reason, let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        consecutiveFailures = 0
+                        reconnectDelay = 0.4
+                        onReconnecting?()
+                        emitEvent("devsim_reconnecting", details: ["reason": reason])
+                    case .recoverableError(let message, let didSendPackets, let count):
+                        finalSnapshot.packetsAcknowledged = count
+                        if didSendPackets {
+                            consecutiveFailures = 0
+                            reconnectDelay = 0.5
+                        } else {
+                            consecutiveFailures += 1
+                            if pairing.kind == .remotePairing {
+                                activePort = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                            }
+                            reconnectDelay = min(20.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+                        }
+                        onReconnecting?()
+                        emitEvent("devsim_reconnecting", details: [
+                            "reason": message,
+                            "backoff_s": reconnectDelay,
+                        ])
+                    }
+                } catch {
+                    let message = error.localizedDescription
+                    if pairing.kind == .remotePairing && consecutiveFailures == 0 {
+                        let refreshed = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                        if refreshed != activePort {
+                            activePort = refreshed
+                            reconnectDelay = 0.1
+                            consecutiveFailures += 1
+                            continue
+                        }
+                    }
                     consecutiveFailures += 1
-                    self.emitEvent("virtual_accessory_error", details: [
+                    emitEvent("devsim_error", details: [
                         "detail": message,
                         "attempt": consecutiveFailures,
                     ], isError: true)
-                    if isPermanent {
-                        finalSnapshot.lastError = message
+                    finalSnapshot.lastError = message
+                    onSnapshot(finalSnapshot)
+                    if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
                         shouldReconnect = false
                     } else {
-                        finalSnapshot.lastError = message
-                        self.onSnapshot(finalSnapshot)
-                        self.onReconnecting?()
-                        reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
+                        onReconnecting?()
+                        reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
                     }
                 }
-                if shouldReconnect {
-                    self.sleepCancellable(reconnectDelay, wallDeadline: wallDeadline)
+            }
+
+            if shouldReconnect && !isCancelled() {
+                sleepCancellable(reconnectDelay, wallDeadline: wallDeadline)
+            }
+        }
+
+        finalSnapshot.isRunning = false
+        onSnapshot(finalSnapshot)
+    }
+
+    private func runOnDeveloperSimulation(
+        handle: UInt64,
+        configuration: SessionConfiguration,
+        initialSnapshot: SessionSnapshot,
+        overallWallDeadline: Date?
+    ) -> SocketRunOutcome {
+        var snapshot = initialSnapshot
+        snapshot.isRunning = true
+        snapshot.mode = configuration.mode
+        snapshot.activeBackend = .developerSimulation
+        snapshot.linkReady = true
+        snapshot.identified = true
+        snapshot.authenticated = true
+        snapshot.activeSentences = [1, 2]
+        snapshot.lastError = nil
+        let initialPacketCount = snapshot.packetsAcknowledged
+        if snapshot.packetsAcknowledged == 0 {
+            snapshot.packetsAcknowledged = 1
+        }
+        onSnapshot(snapshot)
+        onAuthenticated?()
+        onLocationRequested?()
+
+        // Developer LocationSimulation takes effect in `locationd` immediately without CLNmeaScreener delays;
+        // release trajectory/joystick start lock promptly if CoreLocation confirmation hasn't fired yet.
+        var lastSentCoord: TargetLocation?
+        var lastSentTime: TimeInterval = 0
+
+        while !isCancelled() {
+            if let reason = consumeReconnectReason() {
+                return .reconnectRequested(reason, packetCount: snapshot.packetsAcknowledged)
+            }
+            if let overallWallDeadline, Date() >= overallWallDeadline {
+                break
+            }
+
+            let tickNow = Self.monotonicNow
+            let (confirmed, jitter) = isConfirmedAndJitter()
+            let effectiveStationaryJitter = confirmed && jitter
+
+            var target: TargetLocation
+            let effectiveInterval: TimeInterval
+            if let driver = trajectoryDriver {
+                let step = driver.advance(toMonotonicTime: tickNow, stationaryJitter: effectiveStationaryJitter)
+                target = step.location
+                locationBox.set(target)
+                onTrajectoryProgress?(step.progress)
+                effectiveInterval = min(configuration.intervalSeconds, 0.5)
+            } else if let joy = joystickDriver {
+                let step = joy.advance(toMonotonicTime: tickNow, stationaryJitter: effectiveStationaryJitter)
+                target = step.location
+                locationBox.set(target)
+                onJoystickProgress?(step.progress)
+                effectiveInterval = joy.isActivelyMoving() ? 0.35 : min(configuration.intervalSeconds, 1.0)
+            } else {
+                target = locationBox.get()
+                if effectiveStationaryJitter {
+                    target = CoordinateTransform.applyMicroJitter(to: target)
+                }
+                effectiveInterval = configuration.intervalSeconds
+            }
+
+            let coordChanged: Bool = {
+                guard let prev = lastSentCoord else { return true }
+                return abs(prev.latitude - target.latitude) > 1e-7 || abs(prev.longitude - target.longitude) > 1e-7
+            }()
+            // Keep sending periodic keep-alive coordinate updates (at least every `effectiveInterval`)
+            // and immediately whenever coordinates change.
+            if configuration.mode == .send && (coordChanged || (tickNow - lastSentTime) >= effectiveInterval) {
+                let jsonText: String = {
+                    guard let raw = rl_devsim_set(handle, target.latitude, target.longitude) else {
+                        return "{\"ok\":false}"
+                    }
+                    defer { rl_string_free(raw) }
+                    return String(cString: raw)
+                }()
+                guard let obj = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any],
+                      (obj["ok"] as? Bool) == true else {
+                    let errMsg = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
+                        ?? L10n.tr("error.devsim.update_failed")
+                    return .recoverableError(
+                        errMsg,
+                        didSendPackets: snapshot.packetsAcknowledged > initialPacketCount,
+                        packetCount: snapshot.packetsAcknowledged
+                    )
+                }
+
+                lastSentCoord = target
+                lastSentTime = tickNow
+                snapshot.packetsAcknowledged += 1
+                snapshot.lastError = nil
+                if !confirmed || snapshot.packetsAcknowledged <= 3 || snapshot.packetsAcknowledged % 15 == 0 {
+                    onSnapshot(snapshot)
+                }
+                if snapshot.packetsAcknowledged == 2
+                    || snapshot.packetsAcknowledged == 10
+                    || snapshot.packetsAcknowledged % 60 == 0 {
+                    emitEvent("devsim_location_updated", details: [
+                        "count": snapshot.packetsAcknowledged,
+                        "lat": String(format: "%.6f", target.latitude),
+                        "lon": String(format: "%.6f", target.longitude),
+                    ])
                 }
             }
-            finalSnapshot.isRunning = false
-            self.onSnapshot(finalSnapshot)
+
+            sleepCancellable(max(0.2, effectiveInterval), wallDeadline: overallWallDeadline)
         }
+
+        emitEvent("devsim_stopped", details: [
+            "updates_sent": snapshot.packetsAcknowledged,
+        ])
+        return .completed(packetCount: snapshot.packetsAcknowledged)
     }
 
     /// Starts directly over an already-connected socket (used for loopback unit testing).
@@ -495,10 +1174,24 @@ public final class AccessoryLocationSession {
         stateLock.lock()
         let link = activeLink
         let virtualTransport = activeVirtualTransport
+        let tunnelHandle = activeTunnelHandle
+        activeTunnelHandle = 0
+        let devSimHandle = activeDevSimHandle
+        activeDevSimHandle = 0
         stateLock.unlock()
 
         link?.close()
         virtualTransport?.close()
+        if tunnelHandle != 0 || devSimHandle != 0 {
+            DispatchQueue.global(qos: .userInitiated).async {
+                if tunnelHandle != 0 {
+                    rl_rppairing_close_service(tunnelHandle)
+                }
+                if devSimHandle != 0 {
+                    rl_devsim_close(devSimHandle)
+                }
+            }
+        }
     }
 
     private func resetCancellation() {

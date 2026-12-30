@@ -446,3 +446,104 @@
 "intent.start_coord.title" = "بدء الموقع عند الإحداثيات";
 "intent.start_coord.desc" = "حقن GPS افتراضي عند خط عرض وطول مخصصين (يدعم WGS-84 وGCJ-02)، مثالي لاختصارات وأتمتة NFC.";
 "Locate at (${latitude}, ${longitude})" = "تحديد الموقع عند (${latitude}, ${longitude})";
+
+
+/* iOS 27.4+ Dual-Engine Transport, On-Device Pairing & Personalized DDI */
+"transport.mode.auto.title" = "تلقائي (موصى به)";
+"transport.mode.auto.subtitle" = "يستخدم الملحق الافتراضي المباشر في iOS ≤ 27.3.1، ويتحول تلقائياً إلى قناة CarKit المحلية أو محاكاة المطور الرسمية في iOS 27.4+.";
+"transport.mode.carkit.title" = "ملحق الحلقة المحلية (CarKit · MFi)";
+"transport.mode.carkit.subtitle" = "يرسل iAP2/NMEA عبر الحلقة المحلية 10.7.0.1 إلى خدمة carkitd مع الحفاظ على isProducedByAccessory = true (يتطلب MFi، لـ iPhone فقط).";
+"transport.mode.devsim.title" = "محاكاة المطور الرسمية (بدون MFi)";
+"transport.mode.devsim.subtitle" = "يستخدم خدمة LocationSimulation الرسمية في وضع المطور مع تركيب DDI تلقائياً. متوافق تماماً مع iOS 27.4+ (iPhone وiPad) بدون MFi وبدون حد 15 كم.";
+"transport.mode.virtual.title" = "الملحق المباشر القديم (iOS ≤ 27.3.1 فقط)";
+"transport.mode.virtual.subtitle" = "اتصال مباشر بدون VPN أو اقتران؛ محظور بدءاً من iOS 27.4 بسبب صلاحية accessoryd الخاصة.";
+
+"settings.section.transport" = "محرك الموقع واتصال الجهاز (iOS 27.4+)";
+"settings.transport.mode_picker" = "قناة حقن الموقع";
+"settings.transport.loopback_ip" = "عنوان الحلقة المحلية";
+"settings.transport.footer" = "في iOS 27.4+، فعّل وضع المطور، وأكمل الاقتران الفوري مرة واحدة، وشغّل الحلقة المحلية 10.7.0.1 عبر LocalDevVPN أو StosVPN. يُنصح بتخزين صورة DDI مسبقاً عبر Wi-Fi.";
+
+"settings.pairing.status_title" = "سجل اقتران الجهاز";
+"settings.pairing.loaded_fmt" = "جاهز (%@)";
+"settings.pairing.not_loaded" = "لم يتم الاقتران بعد";
+"settings.pairing.pair_on_device" = "اقتران فوري بهذا الجهاز (بدون حاسوب)";
+"settings.pairing.repair_on_device" = "إعادة اقتران هذا الجهاز";
+"settings.pairing.pip_badge" = "نافذة الرمز العائمة";
+"settings.pairing.import_file" = "استيراد ملف اقتران موجود";
+"settings.pairing.import_subtitle" = "يدعم .rppairing / .mobiledevicepairing / .plist";
+"settings.verify.button" = "التحقق من الحلقة المحلية وخدمات الجهاز";
+
+"settings.ddi.title" = "صورة قرص المطور (DDI)";
+"settings.ddi.not_cached_hint" = "غير مخزنة · تُنزّل تلقائياً عند أول تشغيل";
+"settings.ddi.predownload" = "تخزين مسبق";
+"settings.ddi.import_offline" = "استيراد Image.dmg / trustcache / BuildManifest.plist بدون اتصال";
+
+"settings.mfi.title" = "بيانات اعتماد MFi-v3";
+"settings.mfi.bundled_ready" = "بيانات الاعتماد المدمجة جاهزة";
+"settings.mfi.custom_ready" = "بيانات الاعتماد المستوردة نشطة";
+"settings.mfi.missing_hint" = "غير مهيأة (وضع محاكاة المطور يعمل بدونها)";
+"settings.mfi.import_button" = "استيراد .p7b/.pk8";
+
+"pairing.error.simulator" = "الاقتران المحلي يتطلب جهازاً حقيقياً.";
+"pairing.status.preparing" = "جارٍ بدء بث خدمة الاقتران المحلية…";
+"pairing.error.background_expired" = "انتهى وقت الاقتران في الخلفية. عُد إلى Reloc وأعد المحاولة.";
+"pairing.error.start_failed" = "تعذر بدء خدمة الاقتران المحلية.";
+"pairing.error.invalid_mdns" = "معلمات بث الاقتران غير صالحة.";
+"pairing.status.goto_settings" = "افتح الإعدادات ← الخصوصية والأمان ← وضع المطور، وانزل للأسفل واضغط «الاقتران مع Reloc».";
+"pairing.status.connected" = "تم الاتصال! جارٍ إنشاء رمز الاقتران المكون من 6 أرقام…";
+"pairing.status.enter_pin" = "أدخل رمز الاقتران المكون من 6 أرقام في نافذة إعدادات النظام:";
+"pairing.error.incomplete_record" = "لم يُرجع النظام سجل اقتران مكتمل. أعد المحاولة.";
+"pairing.status.saved" = "تم حفظ سجل الاقتران بأمان ✓";
+"pairing.error.failed" = "لم يكتمل اقتران الجهاز.";
+"pairing.status.ended" = "انتهى الاقتران";
+"pairing.status.cancelled" = "تم إلغاء الاقتران";
+"pairing.error.local_network" = "تعذر نشر خدمة الشبكة المحلية (خطأ %d). اسمح لـ Reloc بالوصول إلى الشبكة المحلية من الإعدادات.";
+"pairing.action.copy_pin" = "نسخ الرمز";
+"pairing.action.toggle_pip" = "تبديل النافذة العائمة";
+
+"pairing.pip.header" = "دليل اقتران Reloc المحلي";
+"pairing.pip.step1.headline" = "① الإعدادات ← الخصوصية والأمان ← وضع المطور";
+"pairing.pip.step1.subtitle" = "اضغط «الاقتران مع Reloc» في الأسفل وسيظهر الرمز هنا";
+"pairing.pip.step2.headline" = "② تم اتصال النظام";
+"pairing.pip.step2.subtitle" = "جارٍ إنشاء رمز الاقتران المكون من 6 أرقام…";
+"pairing.pip.pin.headline" = "أدخل الرمز المكون من 6 أرقام";
+"pairing.pip.pin.subtitle" = "أدخل الرمز أعلاه في نافذة وضع المطور";
+"pairing.pip.done.headline" = "اكتمل الاقتران بنجاح";
+"pairing.pip.done.subtitle" = "تم الحفظ! فعّل الحلقة المحلية 10.7.0.1 لبدء تحديد الموقع";
+
+"pairing.import.error.oversized" = "يتجاوز حجم ملف الاقتران حد 2 ميغابايت.";
+"pairing.import.error.empty" = "ملف الاقتران فارغ.";
+"pairing.import.error.not_plist" = "ملف الاقتران ليس ملف Plist صالحاً.";
+"pairing.import.error.invalid" = "ملف الاقتران غير صالح أو غير مكتمل.";
+"pairing.import.success" = "تم استيراد ملف اقتران الجهاز بنجاح.";
+
+"mfi.import.error.invalid" = "ملف MFi غير صالح أو زوج المفاتيح غير متطابق.";
+"mfi.import.ready" = "تم استيراد %@ — بيانات MFi-v3 جاهزة.";
+"mfi.import.partial" = "تم استيراد %@. يرجى استيراد الملف المقابل (certificate.p7b وidentity.pk8).";
+
+"ddi.error.dir_unavailable" = "تعذر إنشاء مجلد تخزين DDI المحلي.";
+"ddi.error.download_failed" = "فشل تنزيل صورة قرص المطور (%@). أعد المحاولة عبر Wi-Fi أو استوردها يدوياً.";
+"ddi.error.invalid_file" = "ملف DDI غير صالح: %@";
+"ddi.status.starting" = "جارٍ تنزيل صورة DDI المخصصة…";
+"ddi.status.downloading_file" = "جارٍ تنزيل %@…";
+"ddi.status.cached_ready" = "مخزنة محلياً (Image.dmg + trustcache + BuildManifest)";
+"ddi.import.complete" = "تم استيراد ملفات DDI الثلاثة بالكامل.";
+"ddi.import.partial" = "تم استيراد %@. المتبقي: %@";
+
+"verify.status.checking" = "جارٍ فحص خدمات الجهاز عبر الحلقة المحلية…";
+"verify.result.virtual_ok" = "الملحق الافتراضي المباشر متاح (iOS ≤ 27.3.1) ✓";
+"verify.result.failed" = "فشل التحقق من اتصال خدمات الجهاز";
+"verify.result.dual_ready" = "القناتان جاهزتان (ملحق CarKit + محاكاة المطور LocationSimulation) ✓";
+"verify.result.carkit_ready" = "متصل (CarKit جاهز؛ يتم تركيب DDI عند الطلب) ✓";
+"verify.result.devsim_ready" = "محاكاة المطور الرسمية جاهزة (تم تركيب DDI) ✓";
+"verify.result.devsim_ddi_pending" = "النفق متصل (سيتم تركيب DDI تلقائياً عند البدء) ✓";
+
+"error.pairing.missing" = "لم يتم إعداد اقتران الجهاز. افتح تبويب «الإعدادات» واضغط «اقتران فوري بهذا الجهاز» وشغّل الحلقة المحلية 10.7.0.1 (مثل LocalDevVPN).";
+"error.ios274.pairing_required" = "يقيد iOS 27.4+ الاتصال المباشر بدون اقتران. افتح «الإعدادات» لإكمال «اقتران فوري بهذا الجهاز» وتفعيل LocalDevVPN (10.7.0.1).";
+"error.loopback.carkit_open_failed" = "تعذر فتح خدمة CarKit عبر الحلقة المحلية. تحقق من 10.7.0.1 أو انتقل إلى محاكاة المطور الرسمية.";
+"error.devsim.open_failed" = "تعذر بدء محاكاة المطور الرسمية. تأكد من تفعيل وضع المطور والحلقة المحلية 10.7.0.1.";
+"error.devsim.update_failed" = "فشل تحديث إحداثيات محاكاة المطور.";
+
+"map.status.confirmed_devsim" = "محاكاة المطور نشطة ✓";
+"map.live.confirmed_devsim.title" = "محاكاة الموقع الرسمية للمطور نشطة";
+"map.live.confirmed_devsim.subtitle" = "أكد النظام الموقع المحاكى (isSimulatedBySoftware = true) بدون حد 15 كم";

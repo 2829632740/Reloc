@@ -1,2 +1,4 @@
 "NSLocationWhenInUseUsageDescription" = "位置情報の注入中にRelocをバックグラウンドで動作させ、システムの位置情報サービスによる購読を開始するために使用します。";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "位置情報の注入中にRelocをバックグラウンドで継続動作させ、システムによる一時停止で仮想位置情報が途切れるのを防ぐために使用します。";
+
+"NSLocalNetworkUsageDescription" = "Reloc はローカルネットワークを使用してこの端末のペアリングサービスを検出し、10.7.0.1 ループバック経由で接続します。";

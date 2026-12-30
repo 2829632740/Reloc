@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 enum DocumentImportKind: Sendable {
     case gpx
     case backupOrGPX
+    case pairingRecord
+    case mfiCredential
+    case ddiComponent
 
     var contentTypes: [UTType] {
         var types: [UTType] = []
@@ -26,6 +29,28 @@ enum DocumentImportKind: Sendable {
             appendUnique(UTType(filenameExtension: "gpx"))
             appendUnique(.xml)
             appendUnique(.data)
+        case .pairingRecord:
+            appendUnique(UTType(exportedAs: "dev.reloc.rppairing", conformingTo: .data))
+            appendUnique(UTType(exportedAs: "dev.reloc.mobiledevicepairing", conformingTo: .data))
+            appendUnique(UTType(filenameExtension: "rppairing"))
+            appendUnique(UTType(filenameExtension: "mobiledevicepairing"))
+            appendUnique(UTType(filenameExtension: "mobilepair"))
+            appendUnique(.propertyList)
+            appendUnique(.xml)
+            appendUnique(.data)
+            appendUnique(.item)
+        case .mfiCredential:
+            appendUnique(UTType(filenameExtension: "p7b"))
+            appendUnique(UTType(filenameExtension: "pk8"))
+            appendUnique(.x509Certificate)
+            appendUnique(.data)
+            appendUnique(.item)
+        case .ddiComponent:
+            appendUnique(UTType(filenameExtension: "dmg"))
+            appendUnique(UTType(filenameExtension: "trustcache"))
+            appendUnique(.propertyList)
+            appendUnique(.data)
+            appendUnique(.item)
         }
         return types
     }

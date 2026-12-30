@@ -243,18 +243,20 @@ struct ProtocolLogsView: View {
                     telemetryMetric(label: L10n.tr("logs.telemetry.acc_alt"), value: String(format: "±%.1fm · %.0fm", t.horizontalAccuracy, t.altitude))
                 }
 
+                let expectsDevSim = viewModel.snapshot.activeBackend == .developerSimulation
+                    || (!viewModel.snapshot.isRunning && viewModel.injectionTransportMode == .developerSimulation)
                 HStack(spacing: 8) {
                     flagBadge(
                         title: L10n.tr("logs.telemetry.simulated"),
                         key: "isSimulatedBySoftware",
                         value: t.isSimulatedBySoftware,
-                        goodWhen: false
+                        goodWhen: expectsDevSim
                     )
                     flagBadge(
                         title: L10n.tr("logs.telemetry.accessory"),
                         key: "isProducedByAccessory",
                         value: t.isProducedByAccessory,
-                        goodWhen: true
+                        goodWhen: !expectsDevSim
                     )
                 }
             } else {

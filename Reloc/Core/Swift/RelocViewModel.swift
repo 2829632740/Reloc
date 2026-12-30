@@ -88,6 +88,40 @@ public final class RelocViewModel: ObservableObject {
     @Published public var refreshCountdownPreset: RefreshCountdownPreset {
         didSet { store.refreshCountdownPreset = refreshCountdownPreset }
     }
+    @Published public var injectionTransportMode: InjectionTransportMode {
+        didSet {
+            store.injectionTransportMode = injectionTransportMode
+            connectionVerificationMessage = nil
+            connectionVerificationSucceeded = nil
+        }
+    }
+    @Published public var loopbackHost: String {
+        didSet {
+            store.loopbackHost = loopbackHost
+            connectionVerificationMessage = nil
+            connectionVerificationSucceeded = nil
+        }
+    }
+    @Published public var remotePort: UInt16 {
+        didSet { store.remotePort = remotePort }
+    }
+    @Published public var lockdownPort: UInt16 {
+        didSet { store.lockdownPort = lockdownPort }
+    }
+    @Published public var ddiMirrorBaseURL: String {
+        didSet { store.ddiMirrorBaseURL = ddiMirrorBaseURL }
+    }
+    @Published public private(set) var pairingStatus = PairingStatus()
+    @Published public private(set) var isMFiAvailable = false
+    @Published public private(set) var hasCustomMFiOverride = false
+    @Published public private(set) var isDDICached = false
+    @Published public private(set) var isDownloadingDDI = false
+    @Published public private(set) var ddiStatusMessage: String?
+    @Published public private(set) var isVerifyingConnection = false
+    @Published public private(set) var connectionVerificationMessage: String?
+    @Published public private(set) var connectionVerificationSucceeded: Bool?
+    private var savedPairing: SavedPairing?
+    private var discoveredRemotePort: UInt16?
 
     // MARK: - Target & Selected Location (WGS-84)
     /// The location currently being sent to the iPhone (or ready to send).
@@ -335,15 +369,24 @@ public final class RelocViewModel: ObservableObject {
         )
     }
 
-    /// True when the inspected pre-start target is > 15 km from the device's known real location.
+    /// True when the inspected pre-start target is > 15 km from the device's known real location
+    /// AND the selected transport uses NMEA accessory screening (Developer Simulation has no 15 km snapback).
     public var isInspectedLocationDistant: Bool {
-        (distanceFromRealLocationMeters ?? 0) > 15_000.0
+        guard injectionTransportMode != .developerSimulation,
+              snapshot.activeBackend != .developerSimulation else {
+            return false
+        }
+        return (distanceFromRealLocationMeters ?? 0) > 15_000.0
     }
 
     /// True when the active target is > 15 km from the device's last known real location,
     /// where iOS `CLNmeaScreener` will reject accessory NMEA whenever Wi-Fi/Cell scanning runs.
     public var isDistantFromRealLocation: Bool {
-        guard let real = lastKnownRealLocation else { return false }
+        guard injectionTransportMode != .developerSimulation,
+              snapshot.activeBackend != .developerSimulation,
+              let real = lastKnownRealLocation else {
+            return false
+        }
         let expected = session?.currentComparisonLocation() ?? targetLocation
         let dist = RouteGeometry.distanceMeters(
             lat1: real.latitude,
@@ -378,6 +421,11 @@ public final class RelocViewModel: ObservableObject {
         self.mapStyle = store.mapStyle
         self.mapSource = store.mapSource
         self.refreshCountdownPreset = store.refreshCountdownPreset
+        self.injectionTransportMode = store.injectionTransportMode
+        self.loopbackHost = store.loopbackHost
+        self.remotePort = store.remotePort
+        self.lockdownPort = store.lockdownPort
+        self.ddiMirrorBaseURL = store.ddiMirrorBaseURL
         self.targetLocation = store.lastTargetLocation
         let initialPreset = store.routePreset
         self.routePreset = initialPreset
@@ -397,7 +445,14 @@ public final class RelocViewModel: ObservableObject {
         self.isLocationReducedAccuracy = coreLocation.isReducedAccuracy
         self.isAppInForeground = UIApplication.shared.applicationState != .background
 
-        self.mfiSigner = store.loadBundledMFiSigner()
+        let loadedMFi = store.loadActiveMFiSigner()
+        self.mfiSigner = loadedMFi
+        self.isMFiAvailable = (loadedMFi != nil)
+        self.hasCustomMFiOverride = store.hasCustomMFiCertificate || store.hasCustomMFiPrivateKey
+        let loadedPairing = store.loadPairing()
+        self.savedPairing = loadedPairing.0
+        self.pairingStatus = loadedPairing.1
+        self.isDDICached = DeveloperDiskImageManager.shared.isCached
         self.lastKnownRealLocation = store.loadCachedRealLocation()
         self.lastPersistedRealLocation = self.lastKnownRealLocation
         self.keepAlive.setBackgroundIndicatorEnabled(self.backgroundLocationIndicatorEnabled)
@@ -675,8 +730,7 @@ public final class RelocViewModel: ObservableObject {
     }
 
     public var canStartRouteSession: Bool {
-        mfiSigner != nil
-            && !snapshot.isRunning
+        !snapshot.isRunning
             && !isPlanningRoute
             && plannedRoutePoints.count >= 2
             && plannedRouteDistanceMeters >= 1.0
@@ -1376,10 +1430,31 @@ public final class RelocViewModel: ObservableObject {
         }
     }
 
-    /// Auto-dispatches an imported file URL to JSON backup restore or GPX import based on extension and content sniffing.
+    /// Auto-dispatches an imported file URL to pairing record, MFi credential, DDI component,
+    /// JSON backup restore, or GPX import based on extension and content sniffing.
     @discardableResult
     public func importDataFile(from url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
+        let lowerName = url.lastPathComponent.lowercased()
+
+        if ["rppairing", "mobiledevicepairing", "mobilepair"].contains(ext) {
+            return importPairingFileFromUI(url)
+        }
+        if ["p7b", "pk8"].contains(ext) {
+            return importMFiCredentialFileFromUI(url)
+        }
+        if ext == "dmg" || ext == "trustcache" || lowerName.contains("buildmanifest") {
+            return importDDIFileFromUI(url)
+        }
+        if ext == "plist" {
+            if let data = try? Data(contentsOf: url),
+               (try? CredentialStore.validatePairingData(data)) != nil {
+                return importPairingFileFromUI(url)
+            }
+            if lowerName.contains("manifest") {
+                return importDDIFileFromUI(url)
+            }
+        }
         if ext == "json" {
             return importBackupArchive(from: url) != nil
         }
@@ -1390,6 +1465,182 @@ public final class RelocViewModel: ObservableObject {
             return importBackupArchive(from: url) != nil
         }
         return importGPXFile(from: url)
+    }
+
+    // MARK: - Device Pairing, Verification, Custom MFi & DDI Helpers
+
+    public func reloadCredentialsState() {
+        let loadedPairing = store.loadPairing()
+        savedPairing = loadedPairing.0
+        pairingStatus = loadedPairing.1
+        mfiSigner = store.loadActiveMFiSigner()
+        isMFiAvailable = (mfiSigner != nil)
+        hasCustomMFiOverride = store.hasCustomMFiCertificate || store.hasCustomMFiPrivateKey
+        isDDICached = DeveloperDiskImageManager.shared.isCached
+    }
+
+    public func startOnDevicePairing() {
+        guard !snapshot.isRunning else { return }
+        let existing = store.loadOnDeviceRepairingRequest()
+        DevicePairingCoordinator.shared.start(existingRequest: existing) { [weak self] record, hostIRK, udid in
+            guard let self else { return }
+            _ = try self.store.saveOnDevicePairedIdentity(record, hostIRK: hostIRK, udid: udid)
+            self.discoveredRemotePort = nil
+            self.connectionVerificationMessage = nil
+            self.connectionVerificationSucceeded = nil
+            self.reloadCredentialsState()
+        }
+    }
+
+    @discardableResult
+    public func importPairingFileFromUI(_ url: URL) -> Bool {
+        defer { cleanupImportedCopyIfOwned(url) }
+        do {
+            _ = try store.importPairingFile(from: url)
+            discoveredRemotePort = nil
+            connectionVerificationMessage = nil
+            connectionVerificationSucceeded = nil
+            reloadCredentialsState()
+            alertMessage = L10n.tr("pairing.import.success")
+            return true
+        } catch {
+            alertMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    public func clearSavedPairing() {
+        store.removePairingFile()
+        savedPairing = nil
+        discoveredRemotePort = nil
+        pairingStatus = PairingStatus()
+        connectionVerificationMessage = nil
+        connectionVerificationSucceeded = nil
+    }
+
+    @discardableResult
+    public func importMFiCredentialFileFromUI(_ url: URL) -> Bool {
+        defer { cleanupImportedCopyIfOwned(url) }
+        do {
+            let importedName = try store.importCustomMFiFile(from: url)
+            reloadCredentialsState()
+            if isMFiAvailable {
+                alertMessage = L10n.format("mfi.import.ready", importedName)
+            } else {
+                alertMessage = L10n.format("mfi.import.partial", importedName)
+            }
+            return true
+        } catch {
+            alertMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    public func resetCustomMFiCredentials() {
+        store.clearCustomMFiCredentials()
+        reloadCredentialsState()
+    }
+
+    @discardableResult
+    public func importDDIFileFromUI(_ url: URL) -> Bool {
+        defer { cleanupImportedCopyIfOwned(url) }
+        do {
+            let name = try DeveloperDiskImageManager.shared.importComponentFile(from: url)
+            isDDICached = DeveloperDiskImageManager.shared.isCached
+            let missing = DeveloperDiskImageManager.shared.missingFileNames()
+            if missing.isEmpty {
+                ddiStatusMessage = L10n.tr("ddi.status.cached_ready")
+                alertMessage = L10n.tr("ddi.import.complete")
+            } else {
+                let remain = missing.joined(separator: ", ")
+                ddiStatusMessage = L10n.format("ddi.import.partial", name, remain)
+                alertMessage = ddiStatusMessage
+            }
+            return true
+        } catch {
+            alertMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    public func predownloadPersonalizedDDI() {
+        guard !isDownloadingDDI else { return }
+        isDownloadingDDI = true
+        ddiStatusMessage = L10n.tr("ddi.status.starting")
+        let mirror = ddiMirrorBaseURL
+        Task { [weak self] in
+            do {
+                _ = try await DeveloperDiskImageManager.shared.ensureDownloaded(
+                    customBaseURL: mirror
+                ) { statusText in
+                    Task { @MainActor [weak self] in
+                        self?.ddiStatusMessage = statusText
+                    }
+                }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.isDownloadingDDI = false
+                    self.isDDICached = DeveloperDiskImageManager.shared.isCached
+                    self.ddiStatusMessage = L10n.tr("ddi.status.cached_ready")
+                    RelocTheme.hapticSuccess()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    self.isDownloadingDDI = false
+                    self.isDDICached = DeveloperDiskImageManager.shared.isCached
+                    self.ddiStatusMessage = error.localizedDescription
+                    self.alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func clearDDICache() {
+        DeveloperDiskImageManager.shared.clearCache()
+        isDDICached = DeveloperDiskImageManager.shared.isCached
+        ddiStatusMessage = nil
+    }
+
+    private func buildLoopbackConfig() -> LoopbackConnectionConfig {
+        LoopbackConnectionConfig(
+            transportMode: injectionTransportMode,
+            host: loopbackHost,
+            remotePort: remotePort,
+            lockdownPort: lockdownPort,
+            pairing: savedPairing,
+            cachedDiscoveredPort: discoveredRemotePort,
+            ddiMirrorBaseURL: ddiMirrorBaseURL,
+            isPhoneDevice: UIDevice.current.userInterfaceIdiom == .phone
+        )
+    }
+
+    public func verifySelectedConnection() {
+        guard !isVerifyingConnection, !snapshot.isRunning else { return }
+        isVerifyingConnection = true
+        connectionVerificationMessage = L10n.tr("verify.status.checking")
+        connectionVerificationSucceeded = nil
+        let cfg = buildLoopbackConfig()
+        let signer = mfiSigner
+        Task { [weak self] in
+            do {
+                let summary = try await AccessoryLocationSession.verifyConnection(loopback: cfg, mfiSigner: signer)
+                await MainActor.run {
+                    guard let self else { return }
+                    self.isVerifyingConnection = false
+                    self.connectionVerificationSucceeded = true
+                    self.connectionVerificationMessage = summary
+                    RelocTheme.hapticSuccess()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    self.isVerifyingConnection = false
+                    self.connectionVerificationSucceeded = false
+                    self.connectionVerificationMessage = error.localizedDescription
+                }
+            }
+        }
     }
 
     /// Imports any pending files that iOS copied into `Documents/Inbox` (e.g. via Share Sheet / "Open in Reloc")
@@ -1920,8 +2171,21 @@ public final class RelocViewModel: ObservableObject {
 
     // MARK: - Session Readiness
 
+    public var isSessionBackendReady: Bool {
+        switch injectionTransportMode {
+        case .virtualAccessory:
+            return mfiSigner != nil
+        case .loopbackAccessory:
+            return mfiSigner != nil && savedPairing != nil
+        case .developerSimulation:
+            return savedPairing != nil
+        case .auto:
+            return mfiSigner != nil || savedPairing != nil
+        }
+    }
+
     public var canStartSession: Bool {
-        mfiSigner != nil && !snapshot.isRunning
+        !snapshot.isRunning
     }
 
     // MARK: - Location Injection Session
@@ -2027,13 +2291,38 @@ public final class RelocViewModel: ObservableObject {
         durationOverrideSeconds: TimeInterval? = nil
     ) {
         guard !snapshot.isRunning else { return }
-        guard let mfiSigner else {
-            alertMessage = L10n.tr("error.mfi_unavailable")
-            isRouteSessionActive = false
-            trajectoryProgress = nil
-            isJoystickSessionActive = false
-            joystickProgress = nil
-            return
+
+        // Validate mode-specific prerequisites upfront with actionable guidance.
+        switch injectionTransportMode {
+        case .virtualAccessory:
+            guard mfiSigner != nil else {
+                alertMessage = L10n.tr("error.mfi_unavailable")
+                resetInactiveDrivers()
+                return
+            }
+        case .loopbackAccessory:
+            guard mfiSigner != nil else {
+                alertMessage = L10n.tr("error.mfi_unavailable")
+                resetInactiveDrivers()
+                return
+            }
+            guard savedPairing != nil else {
+                alertMessage = L10n.tr("error.pairing.missing")
+                resetInactiveDrivers()
+                return
+            }
+        case .developerSimulation:
+            guard savedPairing != nil else {
+                alertMessage = L10n.tr("error.pairing.missing")
+                resetInactiveDrivers()
+                return
+            }
+        case .auto:
+            guard mfiSigner != nil || savedPairing != nil else {
+                alertMessage = L10n.tr("error.ios274.pairing_required")
+                resetInactiveDrivers()
+                return
+            }
         }
 
         if trajectoryDriver == nil && joystickDriver == nil {
@@ -2198,15 +2487,29 @@ public final class RelocViewModel: ObservableObject {
                     guard let self, self.session?.id == sessionID else { return }
                     self.keepAlive.beginTransientBackgroundBridge(reason: "Reloc.Reconnect")
                 }
+            },
+            onDiscoveredPort: { [weak self] port in
+                Task { @MainActor in
+                    self?.discoveredRemotePort = port
+                }
             }
         )
         newSession.setFallbackRealLocation(lastKnownRealLocation)
+        let loopbackCfg = buildLoopbackConfig()
         self.session = newSession
         snapshot.isRunning = true
-        newSession.start(configuration: config, mfiSigner: mfiSigner)
+        newSession.start(configuration: config, loopback: loopbackCfg, mfiSigner: mfiSigner)
+    }
+
+    private func resetInactiveDrivers() {
+        isRouteSessionActive = false
+        trajectoryProgress = nil
+        isJoystickSessionActive = false
+        joystickProgress = nil
     }
 
     public func stopAndRestore() {
+        let wasDevSim = (snapshot.activeBackend == .developerSimulation)
         cancelTriggerTasks()
         let activeSession = session
         session = nil
@@ -2222,6 +2525,7 @@ public final class RelocViewModel: ObservableObject {
         keepAlive.stop()
         coreLocation.setExternalFeedActive(false)
         snapshot.isRunning = false
+        snapshot.activeBackend = nil
         snapshot.activeSentences = []
         isAccessoryLocationConfirmed = false
         consecutiveLockLossCount = 0
@@ -2234,7 +2538,11 @@ public final class RelocViewModel: ObservableObject {
         }
         store.saveInterruptedSession(nil)
         interruptedSession = nil
-        beginRealLocationRecovery()
+        if wasDevSim {
+            coreLocation.requestOneShot()
+        } else {
+            beginRealLocationRecovery()
+        }
     }
 
     // MARK: - Post-Stop Real GPS Recovery
@@ -2416,10 +2724,14 @@ public final class RelocViewModel: ObservableObject {
         // Route LiveCoreLocationMonitor through BackgroundKeepAlive's single CLLocationManager
         // to avoid running two simultaneous navigation-grade CoreLocation consumers.
         coreLocation.setExternalFeedActive(true)
-        // Activate navigation-grade CoreLocation right AFTER iAP2 auth succeeds so `locationd`
-        // immediately pairs this fresh request with our authenticated external MFi GPS accessory.
+        // Activate navigation-grade CoreLocation right AFTER auth/tunnel setup succeeds.
         keepAlive.activateLocationSubscription(forceRestart: forceRestartLocation)
         updateInjectionPhase()
+
+        // Developer LocationSimulation sets ActiveSentences immediately without iAP2 0xFFFA negotiation.
+        if snapshot.activeBackend == .developerSimulation {
+            return
+        }
 
         // Escalating wake-up strategy if `locationd` doesn't dispatch 0xFFFA promptly:
         // 1–2: non-destructive accuracy-tier nudge (avoids dropping active consumers to 0)
@@ -2533,6 +2845,18 @@ public final class RelocViewModel: ObservableObject {
 
     private func scheduleLockWatchdog() {
         lockWatchdogTask?.cancel()
+        if snapshot.activeBackend == .developerSimulation {
+            // Official Developer LocationSimulation injects straight into locationd without CLNmeaScreener delays;
+            // nudge CoreLocation once so our observer receives the first simulated fix immediately.
+            lockWatchdogTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard !Task.isCancelled, let self, self.snapshot.isRunning else { return }
+                if !self.isAccessoryLocationConfirmed {
+                    self.keepAlive.nudgeLocationSubscription()
+                }
+            }
+            return
+        }
         lockWatchdogTask = Task { @MainActor [weak self] in
             // Stage 1 (2.0s): boost valid NMEA stream to 5 Hz + non-destructive CoreLocation nudge.
             // Never emit void NMEA (quality=0) or tear down an active 0xFFFA endpoint here, as doing so
@@ -2573,7 +2897,8 @@ public final class RelocViewModel: ObservableObject {
     }
 
     private func evaluateCoreLocationConfirmation(_ telemetry: LiveLocationTelemetry?) {
-        if let telemetry, telemetry.isProducedByAccessory == false {
+        let isRealHardwareFix = (telemetry?.isProducedByAccessory == false) && (telemetry?.isSimulatedBySoftware != true)
+        if let telemetry, isRealHardwareFix {
             let real = TargetLocation(latitude: telemetry.latitude, longitude: telemetry.longitude, altitude: telemetry.altitude)
             lastKnownRealLocation = real
             session?.setFallbackRealLocation(real)
@@ -2593,11 +2918,11 @@ public final class RelocViewModel: ObservableObject {
                 store.saveCachedRealLocation(real)
             }
         }
-        // Post-stop recovery check: wait until `locationd` delivers a fresh internal (non-accessory) fix.
+        // Post-stop recovery check: wait until `locationd` delivers a fresh internal (non-accessory, non-simulated) fix.
         if isRestoringRealLocation && !snapshot.isRunning {
             guard let telemetry else { return }
             let isFresh = abs(telemetry.timestamp.timeIntervalSinceNow) < 15.0
-            if isFresh && telemetry.isProducedByAccessory == false {
+            if isFresh && isRealHardwareFix {
                 restoreTask?.cancel()
                 restoreTask = nil
                 isRestoringRealLocation = false
@@ -2713,22 +3038,27 @@ public final class RelocViewModel: ObservableObject {
             maxDistanceMeters = 80.0
         }
 
-        let hasFreshSessionPackets = isAccessoryLocationConfirmed || snapshot.packetsAcknowledged >= 2
+        let isDevSimBackend = (snapshot.activeBackend == .developerSimulation)
+        let sourceMatched: Bool = isDevSimBackend
+            ? (telemetry.isSimulatedBySoftware == true || distance < 20.0)
+            : (telemetry.isProducedByAccessory == true)
+        let effectiveDeadReckoningFrozen = isDevSimBackend ? false : isDeadReckoningFrozen
+        let hasFreshSessionPackets = isAccessoryLocationConfirmed || snapshot.packetsAcknowledged >= (isDevSimBackend ? 1 : 2)
         let confirmed = !snapshot.activeSentences.isEmpty
             && hasFreshSessionPackets
             && isFreshFix
-            && (telemetry.isProducedByAccessory == true)
-            && !isDeadReckoningFrozen
+            && sourceMatched
+            && !effectiveDeadReckoningFrozen
             && distance < maxDistanceMeters
 
         if confirmed {
             consecutiveLockLossCount = 0
         } else if isAccessoryLocationConfirmed {
             consecutiveLockLossCount += 1
-            // Tolerate brief transient lag on tight turns (3 misses while still accessory-sourced;
+            // Tolerate brief transient lag on tight turns (3 misses while still accessory/sim-sourced;
             // 2 misses if internal GPS took over; immediate hold if @ClxADL dead-reckoning froze).
-            let requiredMisses = (telemetry.isProducedByAccessory == true) ? 3 : 2
-            if !isDeadReckoningFrozen && consecutiveLockLossCount < requiredMisses {
+            let requiredMisses = sourceMatched ? 3 : 2
+            if !effectiveDeadReckoningFrozen && consecutiveLockLossCount < requiredMisses {
                 return
             }
         }
@@ -3156,7 +3486,7 @@ public final class RelocViewModel: ObservableObject {
     // MARK: - Shortcuts (App Intents) & URL Scheme Helpers
 
     public var isMFiSignerReady: Bool {
-        mfiSigner != nil
+        isSessionBackendReady
     }
 
     /// Tears down an active session cleanly without launching real-GPS recovery so a Shortcut
@@ -3350,7 +3680,7 @@ public final class RelocViewModel: ObservableObject {
                 if autoRefresh {
                     await self.waitForShortcutAuthReady(timeoutSeconds: 2.5)
                     guard !Task.isCancelled else { return }
-                    if self.snapshot.isRunning {
+                    if self.snapshot.isRunning && self.snapshot.activeBackend != .developerSimulation {
                         self.launchOneTapLocationRefresh()
                     }
                 }
@@ -3369,7 +3699,7 @@ public final class RelocViewModel: ObservableObject {
                 if autoRefresh {
                     await self.waitForShortcutAuthReady(timeoutSeconds: 2.5)
                     guard !Task.isCancelled else { return }
-                    if self.snapshot.isRunning {
+                    if self.snapshot.isRunning && self.snapshot.activeBackend != .developerSimulation {
                         self.launchOneTapLocationRefresh()
                     }
                 }
@@ -3402,7 +3732,7 @@ public final class RelocViewModel: ObservableObject {
                     if autoRefresh {
                         await self.waitForShortcutAuthReady(timeoutSeconds: 2.5)
                         guard !Task.isCancelled else { return }
-                        if self.snapshot.isRunning {
+                        if self.snapshot.isRunning && self.snapshot.activeBackend != .developerSimulation {
                             self.launchOneTapLocationRefresh()
                         }
                     }

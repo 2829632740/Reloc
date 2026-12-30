@@ -744,7 +744,9 @@ struct MapPickerView: View {
     private var statusPillTitle: String {
         switch viewModel.injectionPhase {
         case .activeConfirmed:
-            return L10n.tr("map.status.confirmed")
+            return viewModel.snapshot.activeBackend == .developerSimulation
+                ? L10n.tr("map.status.confirmed_devsim")
+                : L10n.tr("map.status.confirmed")
         case .injectingPendingLock:
             return viewModel.needsLocationServiceRefresh
                 ? L10n.format("map.status.pending_refresh", viewModel.snapshot.packetsAcknowledged)
@@ -2269,14 +2271,15 @@ struct MapPickerView: View {
     private var liveTriggerStatusBanner: some View {
         switch viewModel.injectionPhase {
         case .activeConfirmed:
+            let isDevSim = viewModel.snapshot.activeBackend == .developerSimulation
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundStyle(RelocTheme.emerald)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.tr("map.live.confirmed.title"))
+                    Text(isDevSim ? L10n.tr("map.live.confirmed_devsim.title") : L10n.tr("map.live.confirmed.title"))
                         .font(.caption.weight(.bold))
                         .foregroundStyle(RelocTheme.emerald)
-                    Text(L10n.tr("map.live.confirmed.subtitle"))
+                    Text(isDevSim ? L10n.tr("map.live.confirmed_devsim.subtitle") : L10n.tr("map.live.confirmed.subtitle"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -2342,7 +2345,7 @@ struct MapPickerView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 Spacer()
-                if viewModel.snapshot.authenticated {
+                if viewModel.snapshot.authenticated && viewModel.snapshot.activeBackend != .developerSimulation {
                     Button(L10n.tr("map.live.force_refresh")) {
                         RelocTheme.hapticLight()
                         viewModel.launchOneTapLocationRefresh()

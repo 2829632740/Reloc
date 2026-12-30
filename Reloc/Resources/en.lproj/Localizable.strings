@@ -446,3 +446,104 @@
 "intent.start_coord.title" = "Start Location at Coordinates";
 "intent.start_coord.desc" = "Inject virtual GPS at custom latitude and longitude (supports WGS-84 and GCJ-02), ideal for Shortcuts and NFC automations.";
 "Locate at (${latitude}, ${longitude})" = "Locate at (${latitude}, ${longitude})";
+
+
+/* iOS 27.4+ Dual-Engine Transport, On-Device Pairing & Personalized DDI */
+"transport.mode.auto.title" = "Automatic (Recommended)";
+"transport.mode.auto.subtitle" = "Uses direct virtual accessory on iOS ≤ 27.3.1, and automatically switches to Loopback CarKit iAP2 or Official Developer LocationSimulation on iOS 27.4+.";
+"transport.mode.carkit.title" = "Loopback Accessory (CarKit · MFi)";
+"transport.mode.carkit.subtitle" = "Streams iAP2/NMEA over 10.7.0.1 loopback via system carkitd, keeping isProducedByAccessory = true (requires MFi credentials, iPhone only).";
+"transport.mode.devsim.title" = "Developer Simulation (No MFi · Stable)";
+"transport.mode.devsim.subtitle" = "Uses Apple's official Developer Mode LocationSimulation service (auto-mounts Personalized DDI). Compatible with iOS 27.4+ (iPhone & iPad), no MFi keys or 15 km snapback limits.";
+"transport.mode.virtual.title" = "Direct Virtual Accessory (iOS ≤ 27.3.1)";
+"transport.mode.virtual.subtitle" = "Zero-VPN, zero-pairing local virtual accessory; blocked by accessoryd private entitlement starting in iOS 27.4.";
+
+"settings.section.transport" = "Location Engine & Device Connection (iOS 27.4+)";
+"settings.transport.mode_picker" = "Injection Channel";
+"settings.transport.loopback_ip" = "Loopback IP";
+"settings.transport.footer" = "On iOS 27.4+, enable Developer Mode, complete 1-Tap On-Device Pairing once, and activate 10.7.0.1 loopback in LocalDevVPN / StosVPN or your proxy client. Pre-caching the DDI on normal Wi-Fi is recommended.";
+
+"settings.pairing.status_title" = "Device Pairing Record";
+"settings.pairing.loaded_fmt" = "Ready (%@)";
+"settings.pairing.not_loaded" = "Not paired yet";
+"settings.pairing.pair_on_device" = "1-Tap Pair This Device (No PC)";
+"settings.pairing.repair_on_device" = "Re-pair This Device";
+"settings.pairing.pip_badge" = "PiP PIN Guide";
+"settings.pairing.import_file" = "Import Pairing File";
+"settings.pairing.import_subtitle" = "Supports .rppairing / .mobiledevicepairing / .plist";
+"settings.verify.button" = "Verify Loopback & Device Services";
+
+"settings.ddi.title" = "Developer Disk Image (DDI)";
+"settings.ddi.not_cached_hint" = "Not cached · Auto-downloaded on first Developer Simulation start";
+"settings.ddi.predownload" = "Pre-cache";
+"settings.ddi.import_offline" = "Import Image.dmg / trustcache / BuildManifest.plist Offline";
+
+"settings.mfi.title" = "MFi-v3 Credentials";
+"settings.mfi.bundled_ready" = "Bundled credentials ready";
+"settings.mfi.custom_ready" = "Custom imported credentials active";
+"settings.mfi.missing_hint" = "Not configured (Developer Simulation still works)";
+"settings.mfi.import_button" = "Import .p7b/.pk8";
+
+"pairing.error.simulator" = "On-device pairing requires a physical iOS device.";
+"pairing.status.preparing" = "Starting on-device pairing broadcast…";
+"pairing.error.background_expired" = "Background pairing time expired. Return to Reloc and retry.";
+"pairing.error.start_failed" = "Failed to start on-device pairing responder.";
+"pairing.error.invalid_mdns" = "Pairing engine returned invalid broadcast parameters.";
+"pairing.status.goto_settings" = "Open Settings → Privacy & Security → Developer Mode, scroll down, and tap Pair with Reloc.";
+"pairing.status.connected" = "Connected! Negotiating secure channel & generating 6-digit PIN…";
+"pairing.status.enter_pin" = "Enter this 6-digit PIN in the iOS Settings prompt:";
+"pairing.error.incomplete_record" = "Incomplete pairing record returned. Please try again.";
+"pairing.status.saved" = "Device pairing saved securely ✓";
+"pairing.error.failed" = "Device pairing did not complete.";
+"pairing.status.ended" = "Pairing ended";
+"pairing.status.cancelled" = "Pairing cancelled";
+"pairing.error.local_network" = "Cannot publish local pairing service (error %d). Allow Local Network access for Reloc in Settings and retry.";
+"pairing.action.copy_pin" = "Copy PIN";
+"pairing.action.toggle_pip" = "Toggle PiP";
+
+"pairing.pip.header" = "Reloc On-Device Pairing";
+"pairing.pip.step1.headline" = "① Settings → Privacy & Security → Developer Mode";
+"pairing.pip.step1.subtitle" = "Scroll to bottom and tap 'Pair with Reloc' — your PIN will appear here";
+"pairing.pip.step2.headline" = "② Device Connected";
+"pairing.pip.step2.subtitle" = "Generating 6-digit pairing PIN…";
+"pairing.pip.pin.headline" = "Enter 6-Digit PIN";
+"pairing.pip.pin.subtitle" = "Type the PIN above into the Developer Mode dialog";
+"pairing.pip.done.headline" = "Pairing Complete";
+"pairing.pip.done.subtitle" = "Saved! Enable 10.7.0.1 loopback to start location injection";
+
+"pairing.import.error.oversized" = "Pairing file exceeds the 2 MB limit.";
+"pairing.import.error.empty" = "Pairing file is empty.";
+"pairing.import.error.not_plist" = "Pairing file is not a valid Property List (Plist).";
+"pairing.import.error.invalid" = "Invalid or incomplete pairing file.";
+"pairing.import.success" = "Device pairing file imported successfully.";
+
+"mfi.import.error.invalid" = "Invalid MFi credential file or mismatched key pair.";
+"mfi.import.ready" = "Imported %@ — MFi-v3 credentials verified and ready.";
+"mfi.import.partial" = "Imported %@. Now import the matching half (certificate.p7b & identity.pk8).";
+
+"ddi.error.dir_unavailable" = "Unable to create local DDI cache directory.";
+"ddi.error.download_failed" = "Failed to download Developer Disk Image (%@). Retry on Wi-Fi or import files offline.";
+"ddi.error.invalid_file" = "Invalid DDI component file: %@";
+"ddi.status.starting" = "Downloading Personalized DDI…";
+"ddi.status.downloading_file" = "Downloading %@…";
+"ddi.status.cached_ready" = "Cached locally (Image.dmg + trustcache + BuildManifest)";
+"ddi.import.complete" = "All 3 Personalized DDI files imported and ready.";
+"ddi.import.partial" = "Imported %@. Still needed: %@";
+
+"verify.status.checking" = "Checking device services over loopback tunnel…";
+"verify.result.virtual_ok" = "Direct virtual accessory available (iOS ≤ 27.3.1) ✓";
+"verify.result.failed" = "Device service verification failed";
+"verify.result.dual_ready" = "Both channels ready (CarKit Accessory + Developer LocationSimulation) ✓";
+"verify.result.carkit_ready" = "Connected (CarKit ready; Developer DDI mounts on demand) ✓";
+"verify.result.devsim_ready" = "Official Developer LocationSimulation ready (DDI mounted) ✓";
+"verify.result.devsim_ddi_pending" = "Tunnel connected (DDI will auto-mount on first simulation start) ✓";
+
+"error.pairing.missing" = "Device pairing not configured. Go to Settings → '1-Tap Pair This Device' (or import a pairing file) and enable 10.7.0.1 loopback (e.g. LocalDevVPN).";
+"error.ios274.pairing_required" = "iOS 27.4+ blocks unpaired virtual accessory connections. Open Settings to run '1-Tap Pair This Device' and enable LocalDevVPN (10.7.0.1 loopback) to use dual-channel location.";
+"error.loopback.carkit_open_failed" = "Could not open loopback CarKit accessory service. Check 10.7.0.1 loopback or switch to Official Developer Simulation.";
+"error.devsim.open_failed" = "Could not open Official Developer LocationSimulation. Ensure Developer Mode and 10.7.0.1 loopback are enabled.";
+"error.devsim.update_failed" = "Failed to update Developer LocationSimulation coordinates.";
+
+"map.status.confirmed_devsim" = "Developer Sim Active ✓";
+"map.live.confirmed_devsim.title" = "Developer Location Simulation Active";
+"map.live.confirmed_devsim.subtitle" = "System confirmed simulated location (isSimulatedBySoftware = true), no 15 km limit";

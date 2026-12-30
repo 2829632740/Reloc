@@ -1,2 +1,4 @@
 "NSLocationWhenInUseUsageDescription" = "定位注入期間用於保持 Reloc 在背景執行，並觸發系統定位服務訂閱。";
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "定位注入期間用於保持 Reloc 在背景持續執行，避免系統暫停導致模擬定位中斷。";
+
+"NSLocalNetworkUsageDescription" = "Reloc 透過區域網路廣播並探索本機配對服務，配合外部 10.7.0.1 迴路完成定位通道連線。";
