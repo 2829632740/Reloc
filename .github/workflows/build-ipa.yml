@@ -15,7 +15,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build iOS Unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 35
 
     steps:
@@ -26,10 +26,10 @@ jobs:
         run: |
           xcodebuild -version
 
-      - name: Install Rust toolchain & iOS targets
+      - name: Install Rust toolchain & iOS target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+          targets: aarch64-apple-ios
 
       - name: Cache Cargo registry & Rust target artifacts
         uses: Swatinem/rust-cache@v2
@@ -54,7 +54,7 @@ jobs:
       - name: Build Rust RelocDeviceBridge XCFramework
         run: |
           chmod +x scripts/build_xcframework.sh
-          ./scripts/build_xcframework.sh
+          ./scripts/build_xcframework.sh --device-only
 
       - name: Install XcodeGen & generate Reloc.xcodeproj
         run: |
