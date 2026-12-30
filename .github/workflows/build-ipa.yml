@@ -2,6 +2,11 @@ name: Build Reloc Unsigned IPA (iOS 27.4+ Dual-Engine)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub-hosted macOS runner label"
+        required: false
+        default: "macos-26-intel"
   push:
     branches:
       - main
@@ -15,7 +20,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build iOS Unsigned IPA
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 35
 
     steps:
