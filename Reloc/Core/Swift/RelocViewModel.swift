@@ -120,8 +120,12 @@ public final class RelocViewModel: ObservableObject {
     @Published public private(set) var isVerifyingConnection = false
     @Published public private(set) var connectionVerificationMessage: String?
     @Published public private(set) var connectionVerificationSucceeded: Bool?
+    @Published public private(set) var cachedRemotePairingPort: UInt16?
+    @Published public var needsCellularAirplaneHandshake = false
     private var savedPairing: SavedPairing?
     private var discoveredRemotePort: UInt16?
+    private var lastPathUsesWifi: Bool?
+    private var lastPathUsesCellular: Bool?
 
     // MARK: - Target & Selected Location (WGS-84)
     /// The location currently being sent to the iPhone (or ready to send).
@@ -452,6 +456,9 @@ public final class RelocViewModel: ObservableObject {
         let loadedPairing = store.loadPairing()
         self.savedPairing = loadedPairing.0
         self.pairingStatus = loadedPairing.1
+        let persistedPort = store.lastDiscoveredRemotePort
+        self.discoveredRemotePort = persistedPort
+        self.cachedRemotePairingPort = persistedPort
         self.isDDICached = DeveloperDiskImageManager.shared.isCached
         self.lastKnownRealLocation = store.loadCachedRealLocation()
         self.lastPersistedRealLocation = self.lastKnownRealLocation
@@ -461,14 +468,29 @@ public final class RelocViewModel: ObservableObject {
             self?.handleRefreshGuideClosed()
         }
 
-        // Detect offline / Airplane Mode transitions so unconfirmed distant sessions immediately
-        // boost NMEA acquisition and nudge CoreLocation without requiring manual retry.
+        // Detect offline / Airplane Mode / Wi-Fi <-> 5G transitions so active sessions wake reconnect
+        // backoff immediately (<10 ms) and unconfirmed distant sessions boost NMEA acquisition.
         networkPathMonitor.pathUpdateHandler = { [weak self] path in
             let satisfied = (path.status == .satisfied)
+            let hasWifi = path.usesInterfaceType(.wifi)
+            let hasCellular = path.usesInterfaceType(.cellular)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let wasSatisfied = self.lastNetworkSatisfied
+                let prevWifi = self.lastPathUsesWifi
+                let prevCell = self.lastPathUsesCellular
                 self.lastNetworkSatisfied = satisfied
+                self.lastPathUsesWifi = hasWifi
+                self.lastPathUsesCellular = hasCellular
+
+                let interfaceChanged = (prevWifi != nil && prevWifi != hasWifi)
+                    || (prevCell != nil && prevCell != hasCellular)
+                    || (wasSatisfied != nil && wasSatisfied != satisfied)
+
+                if interfaceChanged && self.snapshot.isRunning {
+                    self.session?.wakeForImmediateReconnect()
+                }
+
                 if wasSatisfied == true && !satisfied,
                    self.snapshot.isRunning,
                    !self.isAccessoryLocationConfirmed,
@@ -1473,6 +1495,8 @@ public final class RelocViewModel: ObservableObject {
         let loadedPairing = store.loadPairing()
         savedPairing = loadedPairing.0
         pairingStatus = loadedPairing.1
+        discoveredRemotePort = store.lastDiscoveredRemotePort
+        cachedRemotePairingPort = discoveredRemotePort
         mfiSigner = store.loadActiveMFiSigner()
         isMFiAvailable = (mfiSigner != nil)
         hasCustomMFiOverride = store.hasCustomMFiCertificate || store.hasCustomMFiPrivateKey
@@ -1513,6 +1537,7 @@ public final class RelocViewModel: ObservableObject {
         store.removePairingFile()
         savedPairing = nil
         discoveredRemotePort = nil
+        cachedRemotePairingPort = nil
         pairingStatus = PairingStatus()
         connectionVerificationMessage = nil
         connectionVerificationSucceeded = nil
@@ -1624,12 +1649,17 @@ public final class RelocViewModel: ObservableObject {
         let signer = mfiSigner
         Task { [weak self] in
             do {
-                let summary = try await AccessoryLocationSession.verifyConnection(loopback: cfg, mfiSigner: signer)
+                let res = try await AccessoryLocationSession.verifyConnection(loopback: cfg, mfiSigner: signer)
                 await MainActor.run {
                     guard let self else { return }
+                    if let port = res.discoveredPort, port > 0, port != 49152 {
+                        self.discoveredRemotePort = port
+                        self.cachedRemotePairingPort = port
+                        self.store.lastDiscoveredRemotePort = port
+                    }
                     self.isVerifyingConnection = false
                     self.connectionVerificationSucceeded = true
-                    self.connectionVerificationMessage = summary
+                    self.connectionVerificationMessage = res.summary
                     RelocTheme.hapticSuccess()
                 }
             } catch {
@@ -2353,6 +2383,7 @@ public final class RelocViewModel: ObservableObject {
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
+        needsCellularAirplaneHandshake = false
         isLocationRefreshGuideActive = false
         lastAutoReconnectAt = 0
         pendingBackgroundSnapshot = nil
@@ -2420,6 +2451,7 @@ public final class RelocViewModel: ObservableObject {
                         }
                         self.isAccessoryLocationConfirmed = false
                         self.needsLocationServiceRefresh = false
+                        self.needsCellularAirplaneHandshake = false
                         self.injectionPhase = .idle
                         if self.isLocationRefreshGuideActive {
                             self.isLocationRefreshGuideActive = false
@@ -2490,7 +2522,22 @@ public final class RelocViewModel: ObservableObject {
             },
             onDiscoveredPort: { [weak self] port in
                 Task { @MainActor in
-                    self?.discoveredRemotePort = port
+                    guard let self else { return }
+                    self.discoveredRemotePort = port
+                    if port > 0 && port != 49152 {
+                        self.cachedRemotePairingPort = port
+                        self.store.lastDiscoveredRemotePort = port
+                    }
+                }
+            },
+            onCellularHandshakeHint: { [weak self] needed in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let wasNeeded = self.needsCellularAirplaneHandshake
+                    self.needsCellularAirplaneHandshake = needed
+                    if wasNeeded && !needed {
+                        RelocTheme.hapticSuccess()
+                    }
                 }
             }
         )
@@ -2531,6 +2578,7 @@ public final class RelocViewModel: ObservableObject {
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
+        needsCellularAirplaneHandshake = false
         injectionPhase = .idle
         if isLocationRefreshGuideActive {
             isLocationRefreshGuideActive = false
@@ -3518,6 +3566,7 @@ public final class RelocViewModel: ObservableObject {
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
         needsLocationServiceRefresh = false
+        needsCellularAirplaneHandshake = false
         injectionPhase = .idle
         try? await Task.sleep(nanoseconds: 200_000_000)
     }

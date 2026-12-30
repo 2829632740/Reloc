@@ -401,6 +401,7 @@ public final class CredentialStore {
         static let injectionTransportMode = "reloc.injectionTransportMode"
         static let loopbackHost = "reloc.host"
         static let remotePort = "reloc.remotePort"
+        static let lastDiscoveredRemotePort = "reloc.lastDiscoveredRemotePort"
         static let lockdownPort = "reloc.lockdownPort"
         static let deviceUDID = "reloc.deviceUDID"
         static let ddiMirrorBaseURL = "reloc.ddiMirrorBaseURL"
@@ -578,6 +579,22 @@ public final class CredentialStore {
             return saved > 0 && saved <= 65535 ? UInt16(saved) : 49152
         }
         set { defaults.set(Int(newValue), forKey: Keys.remotePort) }
+    }
+
+    /// Persists the device's dynamic `_remotepairing._tcp` port across app restarts & Wi-Fi -> 5G transitions
+    /// (remains valid until the iPhone reboots or re-pairs).
+    public var lastDiscoveredRemotePort: UInt16? {
+        get {
+            let saved = defaults.integer(forKey: Keys.lastDiscoveredRemotePort)
+            return (1...65535).contains(saved) ? UInt16(saved) : nil
+        }
+        set {
+            if let port = newValue, port > 0 {
+                defaults.set(Int(port), forKey: Keys.lastDiscoveredRemotePort)
+            } else {
+                defaults.removeObject(forKey: Keys.lastDiscoveredRemotePort)
+            }
+        }
     }
 
     public var lockdownPort: UInt16 {
@@ -848,6 +865,7 @@ public final class CredentialStore {
         if let udid = pairing.udid, !udid.isEmpty {
             deviceUDID = udid
         }
+        lastDiscoveredRemotePort = nil
         return pairing
     }
 
@@ -915,6 +933,7 @@ public final class CredentialStore {
             try? FileManager.default.removeItem(at: diskURL)
         }
         deviceUDID = ""
+        lastDiscoveredRemotePort = nil
     }
 
     // MARK: - Bundled & Custom Imported MFi Signer

@@ -547,3 +547,11 @@
 "map.status.confirmed_devsim" = "محاكاة المطور نشطة ✓";
 "map.live.confirmed_devsim.title" = "محاكاة الموقع الرسمية للمطور نشطة";
 "map.live.confirmed_devsim.subtitle" = "أكد النظام الموقع المحاكى (isSimulatedBySoftware = true) بدون حد 15 كم";
+
+/* v1.1.1 No-Router / Pure-5G Cellular Loopback Optimization */
+"settings.pairing.loaded_port_fmt" = "جاهز (%@ · المنفذ المحفوظ %d)";
+"diag.loopback.no_vpn" = "شبكة VPN للحلقة المحلية غير متصلة. يرجى تشغيل Clash Mi أو Shadowrocket أولاً.";
+"diag.loopback.not_configured" = "شبكة VPN الحالية لا تعكس عنوان الحلقة المحلية 10.7.0.1. فعّل ملف loopback-address: [10.7.0.1] في Clash Mi أو خيار 10.7.0.1/32 في Shadowrocket.";
+"diag.loopback.cellular_airplane" = "بيانات خلوية فقط (بدون Wi-Fi): أبقِ VPN قيد التشغيل، وفعّل «نمط الطيران» لمدة ثانيتين من مركز التحكم حتى يتم الاتصال تلقائياً، ثم أوقف نمط الطيران للاستمرار على 5G!";
+"map.live.cellular_airplane.title" = "مصافحة تلقائية عبر البيانات الخلوية (بدون Wi-Fi)";
+"map.live.cellular_airplane.subtitle" = "أبقِ VPN متصلاً ← فعّل «نمط الطيران» لثانيتين ← أوقفه فور الاتصال للاستمرار عبر بيانات 5G";

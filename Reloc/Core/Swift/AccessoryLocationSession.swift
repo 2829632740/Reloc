@@ -156,6 +156,7 @@ public final class AccessoryLocationSession {
     private let onSubscriptionRestarted: (@Sendable () -> Void)?
     private let onReconnecting: (@Sendable () -> Void)?
     private let onDiscoveredPort: (@Sendable (UInt16) -> Void)?
+    private let onCellularHandshakeHint: (@Sendable (Bool) -> Void)?
 
     public init(
         id: UUID = UUID(),
@@ -172,7 +173,8 @@ public final class AccessoryLocationSession {
         onLocationStopped: (@Sendable () -> Void)? = nil,
         onSubscriptionRestarted: (@Sendable () -> Void)? = nil,
         onReconnecting: (@Sendable () -> Void)? = nil,
-        onDiscoveredPort: (@Sendable (UInt16) -> Void)? = nil
+        onDiscoveredPort: (@Sendable (UInt16) -> Void)? = nil,
+        onCellularHandshakeHint: (@Sendable (Bool) -> Void)? = nil
     ) {
         self.id = id
         self.locationBox = LiveLocationBox(initialLocation)
@@ -189,6 +191,7 @@ public final class AccessoryLocationSession {
         self.onSubscriptionRestarted = onSubscriptionRestarted
         self.onReconnecting = onReconnecting
         self.onDiscoveredPort = onDiscoveredPort
+        self.onCellularHandshakeHint = onCellularHandshakeHint
     }
 
     private static var monotonicNow: TimeInterval {
@@ -393,10 +396,12 @@ public final class AccessoryLocationSession {
         case .lockdown:
             return (loopback.lockdownPort, nil)
         case .remotePairing:
-            if !preferFreshDiscovery, let cached = loopback.cachedDiscoveredPort, cached > 0 {
-                return (cached, nil)
-            }
-            if let found = await RemotePairingDiscovery.discoverPort(record: pairing.data) {
+            if let found = await RemotePairingDiscovery.discoverPort(
+                record: pairing.data,
+                targetHost: loopback.host,
+                cachedPort: loopback.cachedDiscoveredPort,
+                forceRefresh: preferFreshDiscovery
+            ) {
                 return (found, found)
             }
             return (loopback.cachedDiscoveredPort ?? loopback.remotePort, nil)
@@ -407,21 +412,21 @@ public final class AccessoryLocationSession {
     public static func verifyConnection(
         loopback: LoopbackConnectionConfig = LoopbackConnectionConfig(),
         mfiSigner: RLMFiSigner? = nil
-    ) async throws -> String {
+    ) async throws -> (summary: String, discoveredPort: UInt16?) {
         if loopback.transportMode == .virtualAccessory {
             try await verifyVirtualConnection()
-            return L10n.tr("verify.result.virtual_ok")
+            return (L10n.tr("verify.result.virtual_ok"), nil)
         }
         if loopback.transportMode == .auto, mfiSigner != nil {
             if (try? await verifyVirtualConnection()) != nil {
-                return L10n.tr("verify.result.virtual_ok")
+                return (L10n.tr("verify.result.virtual_ok"), nil)
             }
         }
         guard let pairing = loopback.pairing else {
             throw makeBridgeError(L10n.tr("error.pairing.missing"))
         }
-        let resolved = await resolveConnectionPort(pairing: pairing, loopback: loopback, preferFreshDiscovery: true)
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+        let resolved = await resolveConnectionPort(pairing: pairing, loopback: loopback, preferFreshDiscovery: false)
+        let summary = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let jsonText: String = pairing.data.withUnsafeBytes { ptr in
                     loopback.host.withCString { hostCStr in
@@ -439,9 +444,10 @@ public final class AccessoryLocationSession {
                 }
                 guard let obj = (try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any],
                       (obj["ok"] as? Bool) == true else {
-                    let errMsg = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
+                    let rawErr = ((try? JSONSerialization.jsonObject(with: Data(jsonText.utf8))) as? [String: Any])?["error"] as? String
                         ?? L10n.tr("verify.result.failed")
-                    continuation.resume(throwing: makeBridgeError(errMsg))
+                    let diag = LoopbackDiagnostics.diagnoseConnectionFailure(rawError: rawErr, targetHost: loopback.host)
+                    continuation.resume(throwing: makeBridgeError(LoopbackDiagnostics.localizedMessage(for: diag)))
                     return
                 }
                 let hasCarKit = (obj["carkit_service"] as? String)?.isEmpty == false
@@ -459,6 +465,8 @@ public final class AccessoryLocationSession {
                 continuation.resume(returning: summary)
             }
         }
+        let lockedPort: UInt16? = (pairing.kind == .remotePairing) ? resolved.port : nil
+        return (summary, lockedPort)
     }
 
     private static func verifyVirtualConnection() async throws {
@@ -507,15 +515,21 @@ public final class AccessoryLocationSession {
         }
     }
 
-    private func discoverFreshPortBlocking(record: Data, fallback: UInt16) -> UInt16 {
+    private func discoverFreshPortBlocking(record: Data, targetHost: String, fallback: UInt16, forceRefresh: Bool = true) -> UInt16 {
         let sem = DispatchSemaphore(value: 0)
         var discovered: UInt16?
-        Task { @MainActor in
-            discovered = await RemotePairingDiscovery.discoverPort(record: record)
+        Task {
+            discovered = await RemotePairingDiscovery.discoverPort(
+                record: record,
+                targetHost: targetHost,
+                cachedPort: fallback != 49152 ? fallback : nil,
+                forceRefresh: forceRefresh,
+                timeout: 3.0
+            )
             sem.signal()
         }
-        _ = sem.wait(timeout: .now() + 5.2)
-        if let discovered {
+        _ = sem.wait(timeout: .now() + 3.5)
+        if let discovered, discovered > 0 {
             onDiscoveredPort?(discovered)
             return discovered
         }
@@ -665,6 +679,7 @@ public final class AccessoryLocationSession {
         var activePort = initialPort
         var virtualBlockedOnThisOS = (loopback.transportMode != .auto && loopback.transportMode != .virtualAccessory)
         var loopbackCarKitUnavailable = false
+        var waitingOnCellularAirplane = false
         var shouldReconnect = true
         var consecutiveFailures = 0
 
@@ -796,6 +811,14 @@ public final class AccessoryLocationSession {
                     shouldReconnect = false
                     break
                 }
+                if pairing.kind == .remotePairing && (waitingOnCellularAirplane || activePort == loopback.remotePort) {
+                    activePort = discoverFreshPortBlocking(
+                        record: pairing.data,
+                        targetHost: loopback.host,
+                        fallback: activePort,
+                        forceRefresh: activePort == loopback.remotePort
+                    )
+                }
                 let connectPort = pairing.kind == .lockdown ? loopback.lockdownPort : activePort
                 do {
                     let opened = try openLoopbackCarKitSocket(
@@ -803,6 +826,13 @@ public final class AccessoryLocationSession {
                         host: loopback.host,
                         port: connectPort
                     )
+                    if waitingOnCellularAirplane {
+                        waitingOnCellularAirplane = false
+                        onCellularHandshakeHint?(false)
+                    }
+                    if pairing.kind == .remotePairing && connectPort != 49152 {
+                        onDiscoveredPort?(connectPort)
+                    }
                     emitEvent("loopback_carkit_connected", details: [
                         "service": opened.service,
                         "host": loopback.host,
@@ -853,7 +883,12 @@ public final class AccessoryLocationSession {
                         } else {
                             consecutiveFailures += 1
                             if pairing.kind == .remotePairing {
-                                activePort = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                                activePort = discoverFreshPortBlocking(
+                                    record: pairing.data,
+                                    targetHost: loopback.host,
+                                    fallback: activePort,
+                                    forceRefresh: false
+                                )
                             }
                             reconnectDelay = min(20.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
                         }
@@ -866,7 +901,12 @@ public final class AccessoryLocationSession {
                 } catch {
                     let message = error.localizedDescription
                     if pairing.kind == .remotePairing && consecutiveFailures == 0 {
-                        let refreshed = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                        let refreshed = discoverFreshPortBlocking(
+                            record: pairing.data,
+                            targetHost: loopback.host,
+                            fallback: activePort,
+                            forceRefresh: true
+                        )
                         if refreshed != activePort {
                             activePort = refreshed
                             reconnectDelay = 0.1
@@ -883,17 +923,43 @@ public final class AccessoryLocationSession {
                         reconnectDelay = 0.05
                     } else {
                         consecutiveFailures += 1
+                        let diag: LoopbackFailureKind = (finalSnapshot.packetsAcknowledged == 0)
+                            ? LoopbackDiagnostics.diagnoseConnectionFailure(rawError: message, targetHost: loopback.host)
+                            : .other(message)
+                        let friendlyMessage = LoopbackDiagnostics.localizedMessage(for: diag)
                         emitEvent("loopback_carkit_error", details: [
-                            "detail": message,
+                            "detail": friendlyMessage,
+                            "raw": message,
                             "attempt": consecutiveFailures,
-                        ], isError: true)
-                        finalSnapshot.lastError = message
+                        ], isError: diag != .cellularNeedsAirplaneHandshake)
+                        finalSnapshot.lastError = friendlyMessage
                         onSnapshot(finalSnapshot)
-                        if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
-                            shouldReconnect = false
-                        } else {
-                            onReconnecting?()
-                            reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+
+                        switch diag {
+                        case .noVPN, .loopbackNotConfigured:
+                            waitingOnCellularAirplane = false
+                            onCellularHandshakeHint?(false)
+                            if consecutiveFailures >= 2 && finalSnapshot.packetsAcknowledged == 0 {
+                                shouldReconnect = false
+                            } else {
+                                reconnectDelay = 0.8
+                            }
+                        case .cellularNeedsAirplaneHandshake:
+                            waitingOnCellularAirplane = true
+                            onCellularHandshakeHint?(true)
+                            if consecutiveFailures >= 45 && finalSnapshot.packetsAcknowledged == 0 {
+                                shouldReconnect = false
+                            } else {
+                                onReconnecting?()
+                                reconnectDelay = 1.2
+                            }
+                        case .other:
+                            if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
+                                shouldReconnect = false
+                            } else {
+                                onReconnecting?()
+                                reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+                            }
                         }
                     }
                 }
@@ -903,6 +969,14 @@ public final class AccessoryLocationSession {
                     finalSnapshot.lastError = L10n.tr("error.pairing.missing")
                     shouldReconnect = false
                     break
+                }
+                if pairing.kind == .remotePairing && (waitingOnCellularAirplane || activePort == loopback.remotePort) {
+                    activePort = discoverFreshPortBlocking(
+                        record: pairing.data,
+                        targetHost: loopback.host,
+                        fallback: activePort,
+                        forceRefresh: activePort == loopback.remotePort
+                    )
                 }
                 let connectPort = pairing.kind == .lockdown ? loopback.lockdownPort : activePort
                 let startCoord = currentComparisonLocation()
@@ -914,6 +988,13 @@ public final class AccessoryLocationSession {
                         initialCoord: startCoord,
                         ddiMirrorBaseURL: loopback.ddiMirrorBaseURL
                     )
+                    if waitingOnCellularAirplane {
+                        waitingOnCellularAirplane = false
+                        onCellularHandshakeHint?(false)
+                    }
+                    if pairing.kind == .remotePairing && connectPort != 49152 {
+                        onDiscoveredPort?(connectPort)
+                    }
                     emitEvent("devsim_connected", details: [
                         "service": opened.service,
                         "ddi_mounted": opened.ddiMounted,
@@ -962,7 +1043,12 @@ public final class AccessoryLocationSession {
                         } else {
                             consecutiveFailures += 1
                             if pairing.kind == .remotePairing {
-                                activePort = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                                activePort = discoverFreshPortBlocking(
+                                    record: pairing.data,
+                                    targetHost: loopback.host,
+                                    fallback: activePort,
+                                    forceRefresh: false
+                                )
                             }
                             reconnectDelay = min(20.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
                         }
@@ -975,7 +1061,12 @@ public final class AccessoryLocationSession {
                 } catch {
                     let message = error.localizedDescription
                     if pairing.kind == .remotePairing && consecutiveFailures == 0 {
-                        let refreshed = discoverFreshPortBlocking(record: pairing.data, fallback: activePort)
+                        let refreshed = discoverFreshPortBlocking(
+                            record: pairing.data,
+                            targetHost: loopback.host,
+                            fallback: activePort,
+                            forceRefresh: true
+                        )
                         if refreshed != activePort {
                             activePort = refreshed
                             reconnectDelay = 0.1
@@ -984,17 +1075,43 @@ public final class AccessoryLocationSession {
                         }
                     }
                     consecutiveFailures += 1
+                    let diag: LoopbackFailureKind = (finalSnapshot.packetsAcknowledged == 0)
+                        ? LoopbackDiagnostics.diagnoseConnectionFailure(rawError: message, targetHost: loopback.host)
+                        : .other(message)
+                    let friendlyMessage = LoopbackDiagnostics.localizedMessage(for: diag)
                     emitEvent("devsim_error", details: [
-                        "detail": message,
+                        "detail": friendlyMessage,
+                        "raw": message,
                         "attempt": consecutiveFailures,
-                    ], isError: true)
-                    finalSnapshot.lastError = message
+                    ], isError: diag != .cellularNeedsAirplaneHandshake)
+                    finalSnapshot.lastError = friendlyMessage
                     onSnapshot(finalSnapshot)
-                    if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
-                        shouldReconnect = false
-                    } else {
-                        onReconnecting?()
-                        reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+
+                    switch diag {
+                    case .noVPN, .loopbackNotConfigured:
+                        waitingOnCellularAirplane = false
+                        onCellularHandshakeHint?(false)
+                        if consecutiveFailures >= 2 && finalSnapshot.packetsAcknowledged == 0 {
+                            shouldReconnect = false
+                        } else {
+                            reconnectDelay = 0.8
+                        }
+                    case .cellularNeedsAirplaneHandshake:
+                        waitingOnCellularAirplane = true
+                        onCellularHandshakeHint?(true)
+                        if consecutiveFailures >= 45 && finalSnapshot.packetsAcknowledged == 0 {
+                            shouldReconnect = false
+                        } else {
+                            onReconnecting?()
+                            reconnectDelay = 1.2
+                        }
+                    case .other:
+                        if consecutiveFailures >= 4 && finalSnapshot.packetsAcknowledged == 0 {
+                            shouldReconnect = false
+                        } else {
+                            onReconnecting?()
+                            reconnectDelay = min(20.0, 0.6 * pow(2.0, Double(min(consecutiveFailures - 1, 5))))
+                        }
                     }
                 }
             }
@@ -1004,6 +1121,7 @@ public final class AccessoryLocationSession {
             }
         }
 
+        onCellularHandshakeHint?(false)
         finalSnapshot.isRunning = false
         onSnapshot(finalSnapshot)
     }

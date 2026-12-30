@@ -547,3 +547,11 @@
 "map.status.confirmed_devsim" = "Developer Sim Active ✓";
 "map.live.confirmed_devsim.title" = "Developer Location Simulation Active";
 "map.live.confirmed_devsim.subtitle" = "System confirmed simulated location (isSimulatedBySoftware = true), no 15 km limit";
+
+/* v1.1.1 No-Router / Pure-5G Cellular Loopback Optimization */
+"settings.pairing.loaded_port_fmt" = "Ready (%@ · Cached Port %d)";
+"diag.loopback.no_vpn" = "Loopback VPN is not connected. Turn on Clash Mi or Shadowrocket first and try again.";
+"diag.loopback.not_configured" = "Active VPN is not reflecting 10.7.0.1 loopback traffic. Enable a profile with loopback-address: [10.7.0.1] in Clash Mi or enable 'Include Route 10.7.0.1/32' in Shadowrocket.";
+"diag.loopback.cellular_airplane" = "On pure cellular data (no Wi-Fi): keep your loopback VPN connected, toggle Airplane Mode ON for ~2 seconds in Control Center until connected, then turn Airplane Mode OFF to continue on 5G!";
+"map.live.cellular_airplane.title" = "Cellular Cold-Start Handshake (No Wi-Fi Needed)";
+"map.live.cellular_airplane.subtitle" = "Keep VPN ON → Toggle Airplane Mode ON in Control Center for ~2s → Turn Airplane Mode OFF once connected to keep running on 5G";

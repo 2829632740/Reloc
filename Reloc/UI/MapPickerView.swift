@@ -2332,6 +2332,25 @@ struct MapPickerView: View {
             .padding(10)
             .background(RelocTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
+        case .connecting where viewModel.needsCellularAirplaneHandshake:
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "airplane.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(RelocTheme.amber)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.tr("map.live.cellular_airplane.title"))
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(RelocTheme.amber)
+                    Text(L10n.tr("map.live.cellular_airplane.subtitle"))
+                        .font(.caption2)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(RelocTheme.amber.opacity(0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
         default:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

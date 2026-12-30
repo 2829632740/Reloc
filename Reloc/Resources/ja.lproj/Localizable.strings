@@ -547,3 +547,11 @@
 "map.status.confirmed_devsim" = "開発者シミュ有効 ✓";
 "map.live.confirmed_devsim.title" = "公式開発者位置シミュレーション有効";
 "map.live.confirmed_devsim.subtitle" = "シミュレート位置を確認済み（isSimulatedBySoftware = true）・15km 制限なし";
+
+/* v1.1.1 No-Router / Pure-5G Cellular Loopback Optimization */
+"settings.pairing.loaded_port_fmt" = "設定済み（%@ · 記憶ポート %d）";
+"diag.loopback.no_vpn" = "ループバック VPN がオフです。先に Clash Mi または Shadowrocket を接続してください。";
+"diag.loopback.not_configured" = "現在の VPN で 10.7.0.1 ループバックが機能していません。Clash Mi の loopback-address 設定または Shadowrocket の「ルート 10.7.0.1/32 を含める」を有効にしてください。";
+"diag.loopback.cellular_airplane" = "モバイル通信のみ（Wi-Fi なし）：VPN をオンのままコントロールセンターで「機内モード」を約2秒オンにし、自動接続後に機内モードをオフにすると 5G のまま継続できます！";
+"map.live.cellular_airplane.title" = "モバイル通信オフライン自動ハンドシェイク（Wi-Fi 不要）";
+"map.live.cellular_airplane.subtitle" = "VPN を維持 → コントロールセンターで「機内モード」を2秒オン → 接続後に機内モードをオフにすると 5G で動作します";

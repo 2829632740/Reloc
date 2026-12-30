@@ -547,3 +547,11 @@
 "map.status.confirmed_devsim" = "개발자 시뮬 적용됨 ✓";
 "map.live.confirmed_devsim.title" = "공식 개발자 위치 시뮬레이션 활성화됨";
 "map.live.confirmed_devsim.subtitle" = "시스템이 시뮬레이션 좌표를 적용함 (isSimulatedBySoftware = true), 15km 제한 없음";
+
+/* v1.1.1 No-Router / Pure-5G Cellular Loopback Optimization */
+"settings.pairing.loaded_port_fmt" = "준비됨 (%@ · 저장된 포트 %d)";
+"diag.loopback.no_vpn" = "루프백 VPN이 꺼져 있습니다. 먼저 Clash Mi 또는 Shadowrocket을 연결한 뒤 다시 시도하세요.";
+"diag.loopback.not_configured" = "현재 VPN에 10.7.0.1 루프백이 설정되어 있지 않습니다. Clash Mi에서 loopback-address: [10.7.0.1] 프로필을 켜거나 Shadowrocket에서 '경로 포함 10.7.0.1/32'를 켜세요.";
+"diag.loopback.cellular_airplane" = "셀룰러 단독 환경(Wi-Fi 없음): VPN을 켠 상태로 제어 센터에서 '비행기 모드'를 약 2초간 켜서 자동 연결한 뒤 바로 비행기 모드를 끄면 5G에서 계속 유지됩니다!";
+"map.live.cellular_airplane.title" = "셀룰러 오프라인 자동 핸드셰이크 (Wi-Fi 불필요)";
+"map.live.cellular_airplane.subtitle" = "VPN 유지 → 제어 센터에서 '비행기 모드' 2초 켜기 → 자동 연결 후 비행기 모드를 끄면 5G 데이터로 계속 작동합니다";

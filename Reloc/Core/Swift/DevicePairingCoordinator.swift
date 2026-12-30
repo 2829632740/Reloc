@@ -125,6 +125,7 @@ public final class DevicePairingCoordinator: NSObject, ObservableObject, NetServ
                 name: identifier,
                 port: Int32(port)
             )
+            netService.includesPeerToPeer = true
             netService.delegate = self
             netService.setTXTRecord(NetService.data(fromTXTRecord: txt.mapValues { Data($0.utf8) }))
             self.service = netService

@@ -547,3 +547,11 @@
 "map.status.confirmed_devsim" = "开发者模拟已生效 ✓";
 "map.live.confirmed_devsim.title" = "官方开发者位置模拟已生效";
 "map.live.confirmed_devsim.subtitle" = "系统已采用模拟坐标（isSimulatedBySoftware = true），无 15km 回弹限制";
+
+/* v1.1.1 No-Router / Pure-5G Cellular Loopback Optimization */
+"settings.pairing.loaded_port_fmt" = "已就绪（%@ · 已记忆端口 %d）";
+"diag.loopback.no_vpn" = "未检测到开启回环 VPN。请先打开 Clash Mi 或 Shadowrocket 连接开关后再试。";
+"diag.loopback.not_configured" = "当前 VPN 未生效 10.7.0.1 本机回环。请在 Clash Mi 中启用含 loopback-address: [10.7.0.1] 的配置，或在新版小火箭开启「包含路由 10.7.0.1/32」。";
+"diag.loopback.cellular_airplane" = "当前为纯 5G 蜂窝网络（无 Wi-Fi）：请保持回环 VPN 开启，下拉控制中心打开「飞行模式」约 2 秒完成自动握手，连上震动后立即关掉飞行模式即可在 5G 下持续定位！";
+"map.live.cellular_airplane.title" = "纯蜂窝网络离线自动握手（无需连 Wi-Fi）";
+"map.live.cellular_airplane.subtitle" = "保持 VPN 开启 → 下拉控制中心点开「飞行模式」2 秒 → 自动连上震动后立即关掉飞行模式，即可全程用 5G 流量定位";

@@ -432,7 +432,9 @@ struct ConfigurationView: View {
                             Text(L10n.tr("settings.pairing.status_title"))
                             Text(
                                 viewModel.pairingStatus.isLoaded
-                                    ? L10n.format("settings.pairing.loaded_fmt", viewModel.pairingStatus.kind?.rawValue ?? "Remote Pairing")
+                                    ? (viewModel.cachedRemotePairingPort != nil
+                                        ? L10n.format("settings.pairing.loaded_port_fmt", viewModel.pairingStatus.kind?.rawValue ?? "Remote Pairing", Int(viewModel.cachedRemotePairingPort!))
+                                        : L10n.format("settings.pairing.loaded_fmt", viewModel.pairingStatus.kind?.rawValue ?? "Remote Pairing"))
                                     : L10n.tr("settings.pairing.not_loaded")
                             )
                             .font(.caption)
