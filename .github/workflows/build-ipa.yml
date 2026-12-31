@@ -7,6 +7,11 @@ on:
         description: "GitHub-hosted macOS runner label"
         required: false
         default: "macos-26-intel"
+      bundle_mfi_secrets:
+        description: "Bundle repo MFi secrets (PRIVATE use only; never enabled on public Releases)"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -41,19 +46,22 @@ jobs:
         with:
           workspaces: Rust/RelocDeviceBridge
 
-      - name: Inject optional MFi-v3 credentials from GitHub Secrets
+      - name: Prepare MFi directory (clean public build by default)
         env:
+          BUNDLE_MFI: ${{ github.event_name == 'workflow_dispatch' && inputs.bundle_mfi_secrets == true && !startsWith(github.ref, 'refs/tags/') }}
           MFI_CERT_B64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
           MFI_KEY_B64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
         run: |
+          rm -rf Reloc/Resources/MFi
           mkdir -p Reloc/Resources/MFi
-          if [ -n "$MFI_CERT_B64" ] && [ -n "$MFI_KEY_B64" ]; then
+          touch Reloc/Resources/MFi/.gitkeep
+          if [ "$BUNDLE_MFI" = "true" ] && [ -n "$MFI_CERT_B64" ] && [ -n "$MFI_KEY_B64" ]; then
             printf '%s' "$MFI_CERT_B64" | base64 --decode > Reloc/Resources/MFi/certificate.p7b
             printf '%s' "$MFI_KEY_B64" | base64 --decode > Reloc/Resources/MFi/identity.pk8
-            echo "Bundled MFi-v3 credentials injected from repository secrets."
+            echo "Private MFi-v3 credentials injected via explicit workflow_dispatch request."
           else
-            echo "No MFI_CERTIFICATE_P7B_BASE64 / MFI_IDENTITY_PK8_BASE64 secrets set."
-            echo "Building clean IPA (Developer Simulation works without MFi; MFi .p7b/.pk8 can also be imported inside App Settings)."
+            echo "Building clean redistribute-safe IPA (zero bundled MFi private keys)."
+            echo "Developer Simulation + auto Personalized DDI works out-of-the-box; users with MFi .p7b/.pk8 can import them inside App Settings."
           fi
 
       - name: Build Rust RelocDeviceBridge XCFramework
@@ -63,6 +71,14 @@ jobs:
 
       - name: Install XcodeGen & generate Reloc.xcodeproj
         run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            echo "Downloading prebuilt XcodeGen binary..."
+            if curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip; then
+              unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_dist
+              sudo install -m 755 /tmp/xcodegen_dist/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+              sudo cp -R /tmp/xcodegen_dist/xcodegen/share/xcodegen /usr/local/share/xcodegen 2>/dev/null || true
+            fi
+          fi
           if ! command -v xcodegen >/dev/null 2>&1; then
             brew install xcodegen
           fi
@@ -92,8 +108,12 @@ jobs:
           path: build/Reloc-iOS27.4-Unsigned.ipa
           retention-days: 1
 
-      - name: Attach IPA to GitHub Release (on tag push)
+      - name: Attach IPA & Loopback Config to GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/Reloc-iOS27.4-Unsigned.ipa
+          name: "Reloc ${{ github.ref_name }} (iOS 27.4+ Dual-Engine & Pure-5G Loopback)"
+          generate_release_notes: true
+          files: |
+            build/Reloc-iOS27.4-Unsigned.ipa
+            reloc-loopback.yaml

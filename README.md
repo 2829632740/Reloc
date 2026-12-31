@@ -1,32 +1,53 @@
 <div align="center">
   <img src="docs/icon.png" alt="Reloc Icon" width="96" height="96" />
   <h1>Reloc</h1>
-  <p><strong>面向 iPhone 与 iPad 的本机虚拟外设定位模拟工具</strong></p>
+  <p><strong>面向 iPhone 与 iPad（支持 iOS 16.0 – 27.4+）的本机双引擎定位模拟工具</strong></p>
   <p>
-    基于 Swift 与 Objective-C 构建 · 支持简体中文、繁體中文、英文、日文、韩文与阿拉伯文 · 通过本机虚拟外设实现外设级定位注入
+    基于 Swift、Objective-C 与 Rust (`idevice`) 构建 · 支持 iOS 27.4+ 回环外设级定位与免 MFi 自动挂载 DDI 开发者模拟 · 支持户外纯 5G 免 Wi-Fi 直连
   </p>
   <p>
     <strong>中文</strong> · <a href="./README_en.md">English</a> · <a href="./README_ja.md">日本語</a> · <a href="./README_ar.md">العربية</a>
   </p>
   <p>
-    <a href="#停更说明"><img src="https://img.shields.io/badge/Status-Discontinued-6E7781?style=flat-square" height="20" /></a>
-    <a href="#系统兼容性"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%E2%80%9327.3.1-0A84FF?style=flat-square" height="20" /></a>
-    <a href="#从源码构建"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC-F05138?style=flat-square" height="20" /></a>
+    <a href="https://github.com/2829632740/Reloc/releases"><img src="https://img.shields.io/badge/Release-v1.1.1-2EA44F?style=flat-square" height="20" /></a>
+    <a href="#系统兼容性"><img src="https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%2016.0%E2%80%9327.4%2B-0A84FF?style=flat-square" height="20" /></a>
+    <a href="#从源码构建"><img src="https://img.shields.io/badge/Stack-Swift%20%7C%20ObjC%20%7C%20Rust-F05138?style=flat-square" height="20" /></a>
     <a href="#免责声明与许可证"><img src="https://img.shields.io/badge/License-AGPL--3.0-red?style=flat-square" height="20" /></a>
   </p>
 </div>
 
 ---
 
-## 停更说明
+## 🚀 iOS 27.4+ 双引擎适配版说明（v1.1.1）
 
-> [!NOTE]
-> **本项目现已停止更新与维护。**
->
-> Reloc 始终免费开源且**仅限用于开发调试**，但因近期出现倒卖、灰黑产滥用及部分不可控原因，决定停止更新与维护，后续不再提供新版本发布、系统兼容适配及技术支持。也请大家注意甄别，切勿花钱购买，更请勿将本项目用于任何灰黑产或违法违规用途。
+> [!IMPORTANT]
+> 本仓库为基于上游 [Reukix/Reloc](https://github.com/Reukix/Reloc)（`AGPL-3.0-only`）与 [jkcoxson/idevice](https://github.com/jkcoxson/idevice)（`MIT`）持续适配的 **iOS 27.4+ 未越狱可用分支**（修改日期：2026-12-30 / 2026-12-31）。针对苹果在 iOS 27.4 中封禁进程内 `CoreAccessories` 的变更，新增了两条独立底层链路并完成户外纯 5G 免 Wi-Fi 优化。
 
-- **iOS 27.4 beta 起正式失效**：经苹果官方固件 `accessoryd` 二进制比对确认，**iOS 27.4 beta（`24D5036h` / `24D5036l`）** 已对 `com.apple.accessories.transport-server` 强制校验私有权限 `com.apple.private.accessories.transport-client`，未授权 App 的 XPC 连接会被直接拒绝，**未越狱设备无法通过修改 App 代码绕过**。详见下方 [系统兼容性](#系统兼容性)。
-- **安装渠道**：Reloc 安装包现已上架至 **AltStore Classic 官方内置推荐源**，可直接在 AltStore Classic 中获取并安装（仍完全免费开源，切勿花钱购买）。
+### 新增核心特性
+
+1. **三通道智能双引擎架构（可在「设置 → 定位传输引擎」自由切换，默认 `自动`）**：
+   - **引擎 A · 回环外设模式（`com.apple.carkit.service`，适配 iOS 27.4+ 硬件外设级定位）**：通过 `RPPairing` 本机加密隧道桥接系统 `com.apple.carkit.service`，完成 iAP2 + MFi-v3 鉴权与 NMEA-0183 卫星流注入，实现 `isProducedByAccessory = true`、`isSimulatedBySoftware = false` 的真实外设 GPS 身份。支持在 **「设置 → 自定义 MFi 凭据」** 中导入自有 `certificate.p7b` 与 `identity.pk8`（安全存储于本机 Keychain，覆盖更新不丢失）。
+   - **引擎 B · 开发者位置模拟（`LocationSimulation` + 机内自动挂载 Personalized DDI，免 MFi 开箱即用）**：**无需任何 MFi 证书、无需插电脑运行 Xcode**。手机重启后可在机内自动下载并向 Apple TSS 请求签名挂载个性化开发者镜像（Personalized DDI），直接调用系统 `LocationSimulation` 服务完成定位模拟。
+   - **引擎 C · 传统进程内虚拟外设（`CoreAccessories`，兼容 iOS 16.0 – 27.3.1）**：旧版本系统自动保持免配对、免回环单机直连。
+2. **摆脱 Wi-Fi 路由器依赖（`v1.1.1` 户外纯 5G 秒连）**：
+   - 升级为 `Network.framework` `NWBrowser`（`lo0` 本机回环优先 + `includePeerToPeer`）动态解析 `_remotepairing._tcp` 端口并将端口持久化缓存；
+   - 日常在**户外纯 5G 蜂窝网络 / 不连 Wi-Fi** 下通过 `< 450 ms` TCP 探测直接秒连；
+   - 若手机**刚重启后**首次处于户外纯 5G 冷启动，地图页会自动弹出引导提示并后台高频监听——只需下拉控制中心**开关一次飞行模式约 2 秒**即可在本机离线回环下瞬间完成首次握手，恢复 5G 后全程保持在线；
+   - 内置 `utun` 虚拟网卡与 `10.7.0.1` 包反射自检，未开 VPN 或代理配置漏写回环时给出精准中文诊断。
+
+### 📦 iOS 27.4+ 快速安装与使用教程（3 步搞定）
+
+1. **下载与自签安装**：
+   - 前往 [**GitHub Releases**](https://github.com/2829632740/Reloc/releases) 下载最新未签名安装包 `Reloc-iOS27.4-Unsigned.ipa`（公开 Release 包为**纯净无私钥版**，可放心分发）及回环配置 [`reloc-loopback.yaml`](./reloc-loopback.yaml)。
+   - 使用 **Sideloadly**、AltStore、SideStore 或个人证书将 IPA 签名安装到 iPhone，并在系统 **「设置 → 隐私与安全性 → 开发者模式」** 中开启开发者模式。
+2. **开启 `10.7.0.1` 本机回环隧道**：
+   - 在手机安装免费的 **Clash Mi**（或 **Shadowrocket `2.2.91+`**，在「设置 → 隧道 → TUN 回环地址」填入 `10.7.0.1`）。
+   - Clash Mi 用户直接导入仓库提供的 [`reloc-loopback.yaml`](./reloc-loopback.yaml) 并打开开关（也可将 `tun.loopback-address: [10.7.0.1]` 与顶部规则 `- IP-CIDR,10.7.0.1/32,DIRECT,no-resolve` 合并进你日常的代理订阅配置中，实现**正常上网与改定位同时生效**）。
+3. **本机设备配对（仅首次需要做一次）**：
+   - **iOS 27+ 免电脑本机配对**：首次连接任意 Wi-Fi，打开 `Reloc` → **「设置 → 设备配对 → 开始本机配对」**（会自动开启画中画悬浮窗展示 6 位配对码）→ 按提示前往 iPhone 系统设置输入配对码即可完成绑定（iOS 18–26 用户可在电脑使用 [`idevice_pair`](https://github.com/jkcoxson/idevice_pair) 生成配对文件后导入 App）。
+   - **选择引擎并开始定位**：
+     - **无 MFi 凭据用户**：直接保持默认（或切至「开发者定位模拟」），首次点击开始定位时保持联网，App 会在数秒内自动完成本机 DDI 镜像签名挂载并生效；
+     - **自有 MFi 凭据用户**：在 **「设置 → 自定义 MFi 凭据」** 导入 `certificate.p7b` 与 `identity.pk8`，即可启用 `carkit.service` 硬件外设级定位（`isSimulatedBySoftware = false`）。
 
 ---
 
@@ -70,17 +91,11 @@
 
 ## 系统兼容性
 
-> [!WARNING]
-> **iOS 27.4 beta（`24D5036h` / `24D5036l`）起本机虚拟外设方案已正式失效。**
-> 苹果在 `accessoryd` 中启用了私有权限 `com.apple.private.accessories.transport-client` 的硬性校验，普通签名、自签与开发者证书均无法获得该权限。如需继续使用，仅限停留在 **iOS 27.3.1 及更早版本**。
-
-| 设备 / 系统 | 支持状态 | 说明 |
+| 设备 / 系统 | 支持状态 | 使用通道说明 |
 | :--- | :---: | :--- |
-| **iPhone · iOS 16.0 – 27.3.1** | 支持 | 已在 iOS 16.0+ 未越狱真机实测通过；`27.2.1` / `27.3.x` 已加入审计告警日志但仍放行可用 |
-| **iPad · iPadOS 16.0 – 27.3.1** | 支持 | 已在 iPadOS 16.0+ 真机实测通过，支持 Wi-Fi 与蜂窝版 iPad（未单独校验 iPadOS 固件，但预计遵循同一 `accessoryd` 策略） |
-| **iPhone / iPad · 27.4 beta+** | **已失效** | 已在 iOS 27.4 beta（`24D5036h` / `24D5036l`）官方固件 `accessoryd` 中确认硬性拒绝未授权 XPC 连接 |
-
-> 本机虚拟外设通道仍需有效的 **MFi-v3** 凭据才能通过系统的外设鉴权。
+| **iPhone / iPad · iOS 27.4+** | **支持（v1.1.0+ 新增）** | 支持 **回环外设模式（`RPPairing` + `carkit.service`，需导入/配置 MFi-v3）** 与 **开发者位置模拟（免 MFi，机内自动挂载 Personalized DDI）** 双引擎；`v1.1.1` 起支持户外纯 5G 免 Wi-Fi 直连 |
+| **iPhone / iPad · iOS 17.0 – 27.3.1** | **支持** | 默认优先走进程内 `CoreAccessories`（需 MFi-v3），同时支持切换至 `RPPairing` 回环双引擎 |
+| **iPhone / iPad · iOS 16.0 – 16.x** | **支持** | 支持进程内 `CoreAccessories` 通道及 `Lockdown` 配对模式 |
 
 ### iOS 27.4 beta 失效原因分析
 
@@ -173,40 +188,21 @@ Reloc 提供 4 项 iOS 原生 **Apple 快捷指令（App Intents）**，均支�
 ### 环境要求
 
 - macOS 与 Xcode
+- Rust 工具链（`rustup target add aarch64-apple-ios`）
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）
 
-项目采用纯 Swift + Objective-C 实现，无需 Rust 或额外桥接库。
+### 一键本地构建（或 Fork 后使用 GitHub Actions 自动构建）
 
-### 1. 准备 MFi-v3 凭据
-
-自行准备有效的 MFi-v3 凭据并放入以下本地路径（已配置 `.gitignore`，请勿提交到仓库）：
-
-- `Reloc/Resources/MFi/certificate.p7b`
-- `Reloc/Resources/MFi/identity.pk8`
-
-### 2. 生成工程并构建
+1. **（可选）准备 MFi-v3 凭据**：
+   - **不放入凭据亦可完整编译运行**（开箱支持开发者位置模拟 + 机内自动挂载 DDI，且安装后可在 App 设置页随时导入 `.p7b` / `.pk8`）。
+   - 如需随包内置，可放入本地 `Reloc/Resources/MFi/certificate.p7b` 与 `Reloc/Resources/MFi/identity.pk8`（已被 `.gitignore` 忽略，请勿提交到公开仓库）。
+2. **编译 Rust 桥接框架并打包未签名 IPA**：
 
 ```bash
-xcodegen generate
-
-xcodebuild build \
-  -project Reloc.xcodeproj \
-  -scheme Reloc \
-  -configuration Release \
-  -sdk iphoneos \
-  -derivedDataPath build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO
+./scripts/build_ipa_local.sh
 ```
 
-### 3. 打包未签名 IPA（可选）
-
-```bash
-rm -rf build/Payload && mkdir -p build/Payload
-ditto build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/Reloc.app
-(cd build && zip -qr Reloc.ipa Payload)
-```
-
-在 Xcode 中配置自己的签名直接安装，或对打包后的 `build/Reloc.ipa` 自行签名安装。应用 Bundle ID 为 `dev.reloc.ios`，显示名称为 `Reloc`。
+构建产物位于 `build/Reloc-iOS27.4-Unsigned.ipa`。亦可 Fork 本仓库后在 GitHub Actions 中一键触发 `Build Reloc Unsigned IPA (iOS 27.4+ Dual-Engine)` 云端自动打包。
 
 ---
 
